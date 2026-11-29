@@ -25,7 +25,7 @@ mbright down <target> [step]
 
 Add `--json` for structured output. Exit code is 0 on success, 1 if a display failed or nothing matched, 2 for usage errors.
 
-`list --json` gives one object per display: `id`, `name`, `builtIn`, `controllable`, `brightness`, `serial`, and `connection` (`kind` is one of `hdmi-port`, `usb-c-direct`, `usb-c-adapter`, `usb-c-hub-mst`, `thunderbolt-dock`, or `unknown`, followed by `port`, `downstream`, and `note`).
+`list --json` gives one object per display: `id`, `name`, `builtIn`, `controllable`, `brightness`, `serial`, `mode` (`builtin`, `ddc`, or `software`), `ddcAvailable`, and `connection` (`kind` is one of `hdmi-port`, `usb-c-direct`, `usb-c-adapter`, `usb-c-hub-mst`, `thunderbolt-dock`, or `unknown`, followed by `port`, `downstream`, and `note`).
 
 ## How to act
 - "Dim my monitor" / "make the external screen darker": if there is exactly one external display, use `down external`. If there are several, run `list --json` and pick the right one, or ask.
@@ -33,6 +33,7 @@ Add `--json` for structured output. Exit code is 0 on success, 1 if a display fa
 - "How bright is it": `get all --json`, then answer in one line.
 - Values are percentages, so clamp to 0–100. Choose a sensible step yourself for "a bit" (about 10) or "a lot" (about 30).
 - After changing brightness, report the new values in one short line.
+- `mode: software` means the display is dimmed through its gamma table (a hub or adapter blocks DDC; it dims the picture, minimum about 15%). That needs the daemon running; without it the command fails with "uses software dimming; start the daemon". Don't restart the daemon yourself, tell the user.
 - If `controllable` is false or a command fails, the monitor didn't answer DDC. Show the `connection.note`. Common causes are a hub or adapter that blocks DDC, or DDC/CI being turned off in the monitor's on-screen menu.
 
 ## Don't

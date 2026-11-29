@@ -71,6 +71,16 @@ macOS ties the Accessibility grant to the app's code signature. `install` picks 
 
 If none of these exist, it signs ad-hoc. An ad-hoc signature changes with every build, so you have to grant Accessibility again after each rebuild. Any certificate keeps the grant across rebuilds; a free Apple Development certificate from Xcode works.
 
+## Software dimming
+Some hubs and USB-C adapters block DDC, so the monitor can't be told to change its backlight. When mbright can't get a valid DDC reply from a monitor (`mbright list` shows `· software dimming`), it dims that display in software through its gamma table instead. Sliders, hotkeys, and the CLI work as usual.
+- It dims the picture, not the backlight, so blacks stay as bright as the backlight makes them. 0% maps to 15% of full brightness, so the screen never goes black.
+- It needs the daemon (`mbright install`): gamma only lasts while the process that set it lives. CLI commands on a software display go through the daemon and fail with a clear error if it isn't running. Quitting the daemon restores normal gamma.
+- The value is saved in `~/.config/mbright/state.json` and re-applied after login, wake, and display changes.
+- Override the choice per display in **Settings → Displays**, or in `config.json` (key is the serial or part of the name; `mode` is `auto`, `ddc`, or `software`):
+```json
+"displays": { "YOUR-MONITOR-SERIAL": { "mode": "software" } }
+```
+
 ## For agents
 ```bash
 mbright list --json
@@ -88,7 +98,8 @@ ln -s "$PWD/skills/mbright" ~/.codex/skills/mbright    # Codex
  keyboard ──► CGEventTap ──► BrightnessController ──► DDCService ──► IOAVService I²C ──► monitor
  menu slider ───────────────►   (cache, coalescing,     (VCP 0x10)
  CLI ───────────────────────►    one write in flight)
-                                     └──► DisplayServices (built-in panel)
+   (software displays: via          ├──► DisplayServices (built-in panel)
+    the daemon's socket)            └──► SoftwareDimmer (gamma, when DDC is blocked)
 ```
 - **DDC on Apple Silicon**: Apple Silicon has no `IOFramebuffer` I²C, so mbright sends DDC packets through the private `IOAVServiceWriteI2C` / `ReadI2C` calls on each external `DCPAVServiceProxy`. It matches each service to its screen by EDID vendor/model through the `IOMobileFramebufferShim` registry entry.
 - **Built-in display**: uses the private `DisplayServices` framework, the same path the F1/F2 keys use.
@@ -101,6 +112,8 @@ ln -s "$PWD/skills/mbright" ~/.codex/skills/mbright    # Codex
 Sources/mbright/
   DDC.swift                  DDC/CI over IOAVService
   Displays.swift             display discovery, built-in + external brightness
+  SoftwareDimmer.swift       gamma-based dimming for displays without DDC
+  IPC.swift                  CLI -> daemon socket for software displays
   Connection.swift           HDMI / USB-C / hub / dock detection
   Config.swift               config file + key binding parser
   BrightnessController.swift shared cache and write coalescing
@@ -109,12 +122,13 @@ Sources/mbright/
   SettingsWindow.swift       native Settings window (AppKit + SwiftUI)
   Install.swift              app bundle, signing, LaunchAgent
   CLI.swift / main.swift     command-line interface
-poc/                         DDC proof of concept and a synthetic key poster for testing
+poc/                         DDC proof of concept, ddc_probe (hub/adapter diagnosis), synthetic key poster
 skills/mbright/              agent skill
 ```
 
 ## Troubleshooting
 - **"no reply" / not controllable**: the monitor ignored DDC. Turn on DDC/CI in the monitor's on-screen menu. Some USB-C adapters, MST hubs, and DisplayLink docks don't forward DDC.
+- **`swiftc -O poc/ddc_probe.swift -o /tmp/ddc_probe && /tmp/ddc_probe`** shows what the DDC channel returns. If the replies are EDID bytes (`00 ff ff ff ff ff ff 00 …`) instead of a VCP reply, your adapter blocks DDC; mbright falls back to [software dimming](#software-dimming).
 - **Built-in HDMI on base M1/M2** often blocks DDC. USB-C works on those Macs, and M2 Pro, M3 and later are fine.
 - **Hotkeys do nothing**: check that Accessibility is granted (the log shows `event tap active`), then run `mbright daemon --verbose --no-menu` to see each decoded key.
 - Log: `~/Library/Logs/mbright.log`.
