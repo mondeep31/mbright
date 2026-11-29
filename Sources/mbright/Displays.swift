@@ -11,6 +11,8 @@ private let dsGet = dlsym(displayServices, "DisplayServicesGetBrightness").map {
 private let dsSet = dlsym(displayServices, "DisplayServicesSetBrightness").map { unsafeBitCast($0, to: SetBrightnessFn.self) }
 
 final class Display {
+    enum Mode: String, Codable { case builtIn = "builtin", ddc, software }
+
     let cgID: CGDirectDisplayID
     let index: Int            // 0 = built-in, 1... = externals left→right
     let name: String
@@ -19,16 +21,19 @@ final class Display {
     let model: UInt32
     let serial: String?
     let ddc: DDCService?
+    let mode: Mode
+    let ddcAvailable: Bool    // a DDC service exists and answers
     let connection: Connection?
     private var ddcMax: Int?  // cached after the first successful read
 
     init(cgID: CGDirectDisplayID, index: Int, name: String, isBuiltIn: Bool, vendor: UInt32, model: UInt32,
-         serial: String?, ddc: DDCService?, connection: Connection?) {
+         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?) {
         self.cgID = cgID; self.index = index; self.name = name; self.isBuiltIn = isBuiltIn
-        self.vendor = vendor; self.model = model; self.serial = serial; self.ddc = ddc; self.connection = connection
+        self.vendor = vendor; self.model = model; self.serial = serial; self.ddc = ddc
+        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection
     }
 
-    var canControl: Bool { isBuiltIn ? dsGet != nil : ddc != nil }
+    var canControl: Bool { isBuiltIn ? dsGet != nil : mode == .ddc }
 
     /// Brightness as 0–100.
     func getBrightness() -> Int? {
@@ -106,6 +111,7 @@ enum DisplayManager {
         var framebuffers = externalFramebuffers()
         let services = DDCService.all()
 
+        let rawConfig = loadRawConfig()
         var result: [Display] = []
         let builtIns = ids.filter { CGDisplayIsBuiltin($0) != 0 }
         let externals = ids.filter { CGDisplayIsBuiltin($0) == 0 }.sorted {
@@ -114,7 +120,7 @@ enum DisplayManager {
         }
         for id in builtIns {
             result.append(Display(cgID: id, index: 0, name: screenNames[id] ?? "Built-in Display", isBuiltIn: true,
-                                  vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id), serial: nil, ddc: nil, connection: nil))
+                                  vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id), serial: nil, ddc: nil, mode: .builtIn, ddcAvailable: false, connection: nil))
         }
         for (i, id) in externals.enumerated() {
             let vendor = CGDisplayVendorNumber(id), model = CGDisplayModelNumber(id)
@@ -124,8 +130,12 @@ enum DisplayManager {
                 fb = framebuffers.remove(at: k)
             }
             let ddc = fb.flatMap { f in services.first { $0.framebufferName == f.name } }
-            result.append(Display(cgID: id, index: i + 1, name: screenNames[id] ?? fb?.productName ?? "Display \(i + 1)",
+            let name = screenNames[id] ?? fb?.productName ?? "Display \(i + 1)"
+            let ddcAvailable = ddc?.probe() ?? false
+            let mode = modeOverride(serial: fb?.serial, name: name, in: rawConfig) ?? (ddcAvailable ? .ddc : .software)
+            result.append(Display(cgID: id, index: i + 1, name: name,
                                   isBuiltIn: false, vendor: vendor, model: model, serial: fb?.serial, ddc: ddc,
+                                  mode: mode, ddcAvailable: ddcAvailable,
                                   connection: ConnectionDetector.detect(vendor: vendor, product: model)))
         }
         return result

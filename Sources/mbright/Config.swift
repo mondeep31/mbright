@@ -76,12 +76,17 @@ struct RawBinding: Codable {
     var step: Int?
 }
 
+struct RawDisplay: Codable {
+    var mode: String?   // "auto" (default), "ddc" or "software"
+}
+
 struct RawConfig: Codable {
     var step: Int?
     var fineStep: Int?
     var fineModifier: String?
     var bindings: [RawBinding]?
     var menuBar: Bool?
+    var displays: [String: RawDisplay]?   // keyed by serial or name substring
 }
 
 struct Config {
@@ -189,6 +194,17 @@ func loadConfig() -> Config {
         cfg.bindings.append(Binding(spec: keys, modifiers: mods, keyCode: code, up: action == "up", target: target, step: b.step))
     }
     return cfg
+}
+
+/// The configured mode override for a display (serial exact first, then case-insensitive name substring); nil means auto.
+func modeOverride(serial: String?, name: String, in raw: RawConfig) -> Display.Mode? {
+    let all = raw.displays ?? [:]
+    let entry = serial.flatMap { all[$0] } ?? all.first { name.lowercased().contains($0.key.lowercased()) }?.value
+    switch entry?.mode?.lowercased() {
+    case "ddc": return .ddc
+    case "software": return .software
+    default: return nil
+    }
 }
 
 func printConfigPath() -> Never {

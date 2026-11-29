@@ -57,23 +57,44 @@ final class DDCService {
         return IOAVServiceWriteI2C(service, Self.ddcAddress, Self.hostAddress, &packet, UInt32(packet.count)) == kIOReturnSuccess
     }
 
+    /// Sends a VCP read request and returns the raw 11-byte reply, or nil if the I2C transfer failed.
+    private func exchange(_ vcp: VCP) -> [UInt8]? {
+        guard send([0x01, vcp.rawValue]) else { return nil }
+        usleep(50_000)
+        var reply = [UInt8](repeating: 0, count: 11)
+        return IOAVServiceReadI2C(service, Self.ddcAddress, 0, &reply, 11) == kIOReturnSuccess ? reply : nil
+    }
+
+    private static func parse(_ reply: [UInt8], _ vcp: VCP) -> (current: Int, max: Int)? {
+        var chk: UInt8 = 0x50
+        for b in reply.dropLast() { chk ^= b }
+        guard reply[2] == 0x02, reply[3] == 0x00, reply[4] == vcp.rawValue, chk == reply[10] else { return nil }
+        let max = Int(reply[6]) << 8 | Int(reply[7])
+        return max > 0 ? (Int(reply[8]) << 8 | Int(reply[9]), max) : nil
+    }
+
     /// Reads a VCP value. Returns nil if the monitor didn't answer with a valid reply.
     func read(_ vcp: VCP, attempts: Int = 5) -> (current: Int, max: Int)? {
         for _ in 0..<attempts {
-            guard send([0x01, vcp.rawValue]) else { usleep(20_000); continue }
-            usleep(50_000)
-            var reply = [UInt8](repeating: 0, count: 11)
-            let r = IOAVServiceReadI2C(service, Self.ddcAddress, 0, &reply, 11)
-            var chk: UInt8 = 0x50
-            for b in reply.dropLast() { chk ^= b }
-            if r == kIOReturnSuccess, reply[2] == 0x02, reply[3] == 0x00, reply[4] == vcp.rawValue, chk == reply[10] {
-                let max = Int(reply[6]) << 8 | Int(reply[7])
-                let cur = Int(reply[8]) << 8 | Int(reply[9])
-                if max > 0 { return (cur, max) }
-            }
+            guard let reply = exchange(vcp) else { usleep(20_000); continue }
+            if let r = Self.parse(reply, vcp) { return r }
             usleep(40_000)
         }
         return nil
+    }
+
+    /// True if the monitor answers a brightness read. Some hubs and adapters answer DDC reads with the EDID instead.
+    func probe() -> Bool {
+        for _ in 0..<3 {
+            guard let reply = exchange(.brightness) else { usleep(20_000); continue }
+            if reply.starts(with: [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]) {
+                log("adapter returns EDID for DDC: blocked")
+                return false
+            }
+            if Self.parse(reply, .brightness) != nil { return true }
+            usleep(40_000)
+        }
+        return false
     }
 
     @discardableResult
