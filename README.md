@@ -23,6 +23,8 @@ $ mbright set 1 40
 1  MSI MP275QPG: 40%
 ```
 
+<p align="center"><img src="assets/screenshots/menu-bar.png" width="290" alt="mbright menu bar: brightness sliders for the built-in display and an external monitor using software dimming"></p>
+
 ## Features
 - **CLI**: `list`, `get`, `set`, `up`, `down`. Targets can be a number, `builtin`, `external`, `all`, or part of a name. `--json` gives structured output.
 - **Global hotkeys**: one key pair per monitor (defaults below). Plain F1/F2 stay native for the laptop.
