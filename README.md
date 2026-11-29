@@ -84,6 +84,35 @@ Some hubs and USB-C adapters block DDC, so the monitor can't be told to change i
 "displays": { "YOUR-MONITOR-SERIAL": { "mode": "software" } }
 ```
 
+### DDC vs software dimming
+Software dimming does the job, but it's a fallback. Use a DDC-capable connection when you can: the Mac's HDMI port, a direct USB-C → DisplayPort cable, or a hub that forwards DDC.
+
+| | DDC (backlight) | Software dimming (hub/adapter) |
+|---|---|---|
+| What changes | the monitor's backlight | the picture signal (gamma table) |
+| Contrast at low brightness | kept: image stays clear | lower: whites and blacks move together, so it can feel murky |
+| Range | the monitor's full 0–100 | from the monitor's own OSD brightness down to about 12% of it |
+| Persists without mbright | yes, the monitor stores it | no, it's reset when mbright quits |
+| Colour profile / Night Shift on that screen | untouched | overridden while dimmed below 100% |
+| Needs | a link that passes DDC | the mbright daemon running |
+
+### Why a hub can work on Linux but not on a Mac
+On Linux, the GPU driver exposes each DisplayPort output's I²C-over-AUX channel as `/dev/i2c-N`, and `ddcutil` talks to it directly. Many hub bridge chips forward those raw transactions to the monitor. On Apple Silicon, the display coprocessor (DCP) firmware owns that channel. Apps only get the private `IOAVService` I²C calls, and behind some bridges those calls reach the bridge instead of the monitor. On one tested Amazon Basics 8-in-1 hub, `0x37` returned the bridge's cached EDID and `0xB7` returned junk, so DDC can't work there and mbright falls back to software dimming. Windows' monitor API also often fails behind converters. Run `poc/ddc_probe.swift` to see what your adapter returns.
+
+## What mbright changes on your Mac and monitor
+- **Monitor:** over DDC, mbright sends the same brightness command as the monitor's buttons, and the monitor stores it. Slider drags are coalesced into a few writes, the same approach MonitorControl and BetterDisplay use. Behind a blocking hub, nothing is written to the monitor; only read requests are sent while probing.
+- **No system files.** Everything lives in your home folder:
+  - `~/Applications/mbright.app`
+  - `~/.local/bin/mbright` (a symlink)
+  - `~/.config/mbright/` (`config.json`, `state.json`)
+  - `~/Library/LaunchAgents/com.mbright.daemon.plist`
+  - `~/Library/Logs/mbright.log`
+  - `~/Library/Application Support/mbright/daemon.sock` (owner-only)
+- **Built-in display:** uses the same `DisplayServices` call as the F1/F2 keys.
+- **Gamma (software dimming only):** affects only the dimmed display, and is restored when mbright quits or crashes, or when set to 100%.
+- **Accessibility / key events:** mbright needs this permission for the hotkeys. It only acts on the configured shortcut combinations and passes every other key through untouched. Keystrokes are never logged, except that `--verbose` logs key codes pressed with a modifier, for debugging.
+- **Uninstall:** run `mbright uninstall --all`, then remove mbright under Privacy & Security → Accessibility. Monitors keep the last brightness they were set to, as if you had used their buttons.
+
 ## For agents
 ```bash
 mbright list --json
