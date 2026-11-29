@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15   # Apple Silicon runner
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build (release)
+        run: swift build -c release
+      - name: Smoke test
+        run: |
+          .build/release/mbright --help
+          .build/release/mbright list --json || true   # runners have no DDC monitors
+      - name: Type-check tools
+        run: |
+          swiftc -typecheck poc/ddc_poc.swift
+          swiftc -typecheck poc/post_key.swift

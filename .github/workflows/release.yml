@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build -c release
+      - name: Package
+        run: |
+          name="mbright-${GITHUB_REF_NAME}-macos-arm64"
+          mkdir -p "dist/$name/bin" "dist/$name/assets" "dist/$name/skills"
+          cp .build/release/mbright "dist/$name/bin/"
+          cp assets/AppIcon.icns "dist/$name/assets/"
+          cp -R skills/mbright "dist/$name/skills/"
+          cp README.md LICENSE "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          shasum -a 256 "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
+            --title "mbright $GITHUB_REF_NAME" --generate-notes
