@@ -75,7 +75,8 @@ If none of these exist, it signs ad-hoc. An ad-hoc signature changes with every 
 
 ## Software dimming
 Some hubs and USB-C adapters block DDC, so the monitor can't be told to change its backlight. When mbright can't get a valid DDC reply from a monitor (`mbright list` shows `· software dimming`), it dims that display in software through its gamma table instead. Sliders, hotkeys, and the CLI work as usual.
-- It dims the picture, not the backlight, so blacks stay as bright as the backlight makes them. 0% maps to 15% of full brightness, so the screen never goes black.
+- It dims the picture, not the backlight, so blacks stay as bright as the backlight makes them. The slider is mapped to light output (compensating for display gamma), so it feels like a backlight: 50% looks half as bright and 0% is about 12% of full light, never black.
+- It can only darken. The monitor's own backlight stays wherever it was last set, so set the monitor's OSD brightness high (or run `mbright set 1 100` while it's still on a DDC-capable connection) before using it behind a hub.
 - It needs the daemon (`mbright install`): gamma only lasts while the process that set it lives. CLI commands on a software display go through the daemon and fail with a clear error if it isn't running. Quitting the daemon restores normal gamma.
 - The value is saved in `~/.config/mbright/state.json` and re-applied after login, wake, and display changes.
 - Override the choice per display in **Settings → Displays**, or in `config.json` (key is the serial or part of the name; `mode` is `auto`, `ddc`, or `software`):
