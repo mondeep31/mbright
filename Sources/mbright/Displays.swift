@@ -42,7 +42,7 @@ final class Display {
             guard let dsGet, dsGet(cgID, &v) == 0 else { return nil }
             return Int((v * 100).rounded())
         }
-        if mode == .software { return SoftwareDimmer.isDaemon ? SoftwareDimmer.value(for: self) : nil }
+        if mode == .software { return SoftwareDimmer.isDaemon ? SoftwareDimmer.value(for: self) : IPC.get(cgID) }
         guard let r = ddc?.read(.brightness) else { return nil }
         ddcMax = r.max
         return Int((Double(r.current) * 100 / Double(r.max)).rounded())
@@ -55,7 +55,7 @@ final class Display {
             guard let dsSet else { return false }
             return dsSet(cgID, Float(p) / 100) == 0
         }
-        if mode == .software { return SoftwareDimmer.isDaemon && SoftwareDimmer.set(self, p) }
+        if mode == .software { return SoftwareDimmer.isDaemon ? SoftwareDimmer.set(self, p) : IPC.set(cgID, p) != nil }
         guard let ddc else { return false }
         // Most monitors use max=100; scale for the ones that don't.
         if ddcMax == nil { ddcMax = ddc.read(.brightness, attempts: 2)?.max }

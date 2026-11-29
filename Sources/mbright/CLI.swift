@@ -77,6 +77,10 @@ func runCLI(_ argv: [String]) -> Never {
     }
 
     let displays = DisplayManager.list()
+    if ["get", "set", "up", "down"].contains(command), args.count >= 2, !IPC.daemonRunning,
+       let d = resolve(args[1], in: displays).first(where: { $0.mode == .software }) {
+        fail("display \(d.index) uses software dimming; start the daemon (mbright install)")
+    }
 
     switch command {
     case "list", "ls":

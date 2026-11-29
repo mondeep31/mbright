@@ -41,6 +41,18 @@ final class BrightnessController {
         if wait { ddcQueue.sync(execute: work) } else { ddcQueue.async(execute: work) }
     }
 
+    /// Synchronous get/set for IPC clients. Run on `ddcQueue`, so cache and menu sync stay correct.
+    func value(cgID: CGDirectDisplayID) -> Int? {
+        ddcQueue.sync { displayList.first { $0.cgID == cgID }.flatMap { current($0) } }
+    }
+
+    func apply(cgID: CGDirectDisplayID, value: Int) -> Int? {
+        ddcQueue.sync {
+            let v = max(0, min(100, value))
+            return displayList.first { $0.cgID == cgID }.flatMap { write($0, v) ? v : nil }
+        }
+    }
+
     private func current(_ d: Display, maxAge: TimeInterval = 10) -> Int? {
         if let c = cache[d.cgID], Date().timeIntervalSince(c.at) < maxAge { return c.value }
         guard let v = d.getBrightness() else { return nil }

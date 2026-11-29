@@ -139,6 +139,7 @@ func runDaemon(verbose: Bool, menu: Bool) -> Never {
 
     controller.refreshDisplays(wait: true)
     log("\(controller.snapshot().count) display(s) found")
+    IPC.startServer(controller)
     if menu && config.menuBar {
         let m = MenuBar(controller: controller)
         m.hotkeysNeedAccessibility = !AXIsProcessTrusted()
