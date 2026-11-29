@@ -1,6 +1,6 @@
 import AppKit
 
-private let rowWidth: CGFloat = 280
+private let rowWidth: CGFloat = 300
 private let rowHeight: CGFloat = 52
 
 /// One menu row: "<title>   <42%>" over a 0–100 slider. Frame-based: menu item views get no Auto Layout pass.
@@ -17,18 +17,17 @@ private final class SliderRow: NSView {
         title.stringValue = t
         title.font = .menuFont(ofSize: 13)
         title.lineBreakMode = .byTruncatingTail
-        title.frame = NSRect(x: 16, y: 28, width: 150, height: 18)
         percent.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         percent.alignment = .right
         percent.stringValue = note ?? "–"
         percent.textColor = .secondaryLabelColor
-        percent.frame = NSRect(x: 166, y: 28, width: 98, height: 18)
         slider.isContinuous = true
         slider.isEnabled = enabled
         slider.target = self
         slider.action = #selector(moved)
-        slider.frame = NSRect(x: 14, y: 6, width: 252, height: 20)
-        for v in [title, percent, slider] { v.translatesAutoresizingMaskIntoConstraints = true; v.autoresizingMask = [.width]; addSubview(v) }
+        slider.frame = NSRect(x: 14, y: 6, width: rowWidth - 28, height: 20)
+        for v in [title, percent, slider] { v.translatesAutoresizingMaskIntoConstraints = true; addSubview(v) }
+        layoutLabels()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -42,6 +41,14 @@ private final class SliderRow: NSView {
         slider.integerValue = v
         percent.stringValue = "\(v)%\(suffix)"
         percent.textColor = .labelColor
+        layoutLabels()
+    }
+
+    /// The percent label takes the width its text needs; the title gets the rest and truncates last.
+    private func layoutLabels() {
+        let pw = ceil(percent.intrinsicContentSize.width)
+        percent.frame = NSRect(x: rowWidth - 16 - pw, y: 28, width: pw, height: 18)
+        title.frame = NSRect(x: 16, y: 28, width: max(40, percent.frame.minX - 8 - 16), height: 18)
     }
 }
 
