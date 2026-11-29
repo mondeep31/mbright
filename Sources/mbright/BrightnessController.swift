@@ -54,6 +54,8 @@ final class BrightnessController {
     }
 
     private func current(_ d: Display, maxAge: TimeInterval = 10) -> Int? {
+        // The built-in panel also changes outside mbright (F1/F2, auto-brightness) and reads are cheap.
+        if d.isBuiltIn { return d.getBrightness() }
         if let c = cache[d.cgID], Date().timeIntervalSince(c.at) < maxAge { return c.value }
         guard let v = d.getBrightness() else { return nil }
         cache[d.cgID] = (v, Date())

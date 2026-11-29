@@ -170,6 +170,30 @@ final class MenuBar: NSObject, NSMenuDelegate {
                 row.show(v)
             }
         }
+        startBuiltInPolling()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        builtInTimer?.invalidate()
+        builtInTimer = nil
+    }
+
+    /// Plain F1/F2, auto-brightness and Control Center change the built-in panel without going
+    /// through mbright, so poll it (a cheap DisplayServices read) while the menu is open.
+    private var builtInTimer: Timer?
+    private func startBuiltInPolling() {
+        builtInTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            for d in self.displays where d.isBuiltIn {
+                guard let v = d.getBrightness(), v != self.values[d.cgID],
+                      let row = self.rows[d.cgID], row.lastUserChange.timeIntervalSinceNow < -0.5 else { continue }
+                self.values[d.cgID] = v
+                row.show(v)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // keeps firing while the menu is tracking
+        builtInTimer = timer
     }
 
     @objc private func openAccessibility() {
