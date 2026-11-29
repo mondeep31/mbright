@@ -28,11 +28,14 @@ struct DisplayJSON: Codable {
     let brightness: Int?
     let serial: String?
     let connection: Connection?
+    let mode: Display.Mode
+    let ddcAvailable: Bool
 }
 
 func json(_ d: Display, brightness: Int?) -> DisplayJSON {
     DisplayJSON(id: d.index, name: d.name, builtIn: d.isBuiltIn, controllable: d.canControl,
-                brightness: brightness, serial: d.serial, connection: d.connection)
+                brightness: brightness, serial: d.serial, connection: d.connection,
+                mode: d.mode, ddcAvailable: d.ddcAvailable)
 }
 
 func printJSON<T: Encodable>(_ value: T) {
@@ -90,8 +93,8 @@ func runCLI(_ argv: [String]) -> Never {
             for d in displays {
                 let b = d.getBrightness().map { "\($0)%" } ?? (d.canControl ? "no reply" : "not controllable")
                 let conn = d.isBuiltIn ? "built-in" : (d.connection?.summary ?? "unknown connection")
-                print("\(d.index)  \(d.name.padding(toLength: 24, withPad: " ", startingAt: 0))  \(b.padding(toLength: 8, withPad: " ", startingAt: 0))  \(conn)")
-                if !d.isBuiltIn, d.ddc == nil { print("   ↳ no DDC channel found for this display") }
+                print("\(d.index)  \(d.name.padding(toLength: 24, withPad: " ", startingAt: 0))  \(b.padding(toLength: 8, withPad: " ", startingAt: 0))  \(conn)\(d.mode == .software ? " · software dimming" : "")")
+                if d.mode == .software, !d.ddcAvailable { print("   ↳ \(d.ddc == nil ? "no DDC channel found" : "DDC blocked by the adapter or monitor"); dimming the picture instead") }
             }
         }
 

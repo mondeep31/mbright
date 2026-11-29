@@ -29,6 +29,15 @@ private final class SettingsModel: ObservableObject {
         reloadConfig()
     }
 
+    /// Writes a per-display mode override ("auto", "ddc" or "software"), keyed by serial or name.
+    func setMode(_ mode: String, for d: Display) {
+        let key = d.serial ?? d.name
+        var all = raw.displays ?? [:]
+        if mode == "auto" { all[key] = nil } else { all[key] = RawDisplay(mode: mode) }
+        raw.displays = all.isEmpty ? nil : all
+        save()
+    }
+
     private func isAction(_ b: RawBinding, _ slot: Slot) -> Bool {
         b.target?.lowercased() == slot.target && b.action?.lowercased() == (slot.up ? "up" : "down")
     }
@@ -258,7 +267,26 @@ private struct ShortcutsTab: View {
 }
 
 private struct DisplaysTab: View {
+    @ObservedObject var model: SettingsModel
     @State private var displays = BrightnessController.shared.snapshot()
+
+    private func modeText(_ d: Display) -> String {
+        switch d.mode {
+        case .builtIn: return "Built-in"
+        case .ddc: return "DDC (backlight)"
+        case .software: return d.ddcAvailable ? "Software dimming" : "Software dimming (adapter blocks DDC)"
+        }
+    }
+
+    private func override(_ d: Display) -> SwiftUI.Binding<String> {
+        SwiftUI.Binding {
+            modeOverride(serial: d.serial, name: d.name, in: model.raw).map { $0 == .ddc ? "ddc" : "software" } ?? "auto"
+        } set: { v in
+            model.setMode(v, for: d)
+            BrightnessController.shared.refreshDisplays(reason: "mode change", wait: true)
+            displays = BrightnessController.shared.snapshot()
+        }
+    }
 
     var body: some View {
         Form {
@@ -267,8 +295,16 @@ private struct DisplaysTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(d.index)  \(d.name)").font(.headline)
                         Text(d.isBuiltIn ? "Built-in" : (d.connection?.summary ?? "unknown connection")).foregroundStyle(.secondary)
-                        Text("DDC: \(d.canControl ? "available" : (d.isBuiltIn ? "unavailable" : "no DDC channel"))   Serial: \(d.serial ?? "–")")
+                        Text("Mode: \(modeText(d))   Serial: \(d.serial ?? "–")")
                             .font(.caption).foregroundStyle(.secondary)
+                        if !d.isBuiltIn {
+                            Picker("Dimming", selection: override(d)) {
+                                Text("Auto").tag("auto")
+                                Text("DDC").tag("ddc")
+                                Text("Software").tag("software")
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
                 }
                 Button("Refresh") { displays = BrightnessController.shared.snapshot() }
@@ -301,7 +337,7 @@ final class SettingsWindow {
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(tab("General", "gearshape", GeneralTab(model: model)))
         tabs.addTabViewItem(tab("Shortcuts", "keyboard", ShortcutsTab(model: model)))
-        tabs.addTabViewItem(tab("Displays", "display", DisplaysTab()))
+        tabs.addTabViewItem(tab("Displays", "display", DisplaysTab(model: model)))
         let w = NSWindow(contentViewController: tabs)
         w.styleMask = [.titled, .closable]
         w.toolbarStyle = .preference

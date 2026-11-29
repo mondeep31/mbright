@@ -10,18 +10,19 @@ private final class SliderRow: NSView {
     let slider = NSSlider(value: 0, minValue: 0, maxValue: 100, target: nil, action: nil)
     var lastUserChange = Date.distantPast
     var onSlide: ((Int) -> Void)?
+    var suffix = ""
 
     init(title t: String, enabled: Bool, note: String? = nil) {
         super.init(frame: NSRect(x: 0, y: 0, width: rowWidth, height: rowHeight))
         title.stringValue = t
         title.font = .menuFont(ofSize: 13)
         title.lineBreakMode = .byTruncatingTail
-        title.frame = NSRect(x: 16, y: 28, width: 200, height: 18)
+        title.frame = NSRect(x: 16, y: 28, width: 150, height: 18)
         percent.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         percent.alignment = .right
         percent.stringValue = note ?? "–"
         percent.textColor = .secondaryLabelColor
-        percent.frame = NSRect(x: 216, y: 28, width: 48, height: 18)
+        percent.frame = NSRect(x: 166, y: 28, width: 98, height: 18)
         slider.isContinuous = true
         slider.isEnabled = enabled
         slider.target = self
@@ -39,7 +40,7 @@ private final class SliderRow: NSView {
 
     func show(_ v: Int) {
         slider.integerValue = v
-        percent.stringValue = "\(v)%"
+        percent.stringValue = "\(v)%\(suffix)"
         percent.textColor = .labelColor
     }
 }
@@ -110,8 +111,9 @@ final class MenuBar: NSObject, NSMenuDelegate {
             menu.addItem(header)
         }
         for d in displays {
-            let row = SliderRow(title: "\(d.index)  \(d.name)", enabled: d.canControl, note: d.canControl ? nil : "no DDC")
+            let row = SliderRow(title: "\(d.index)  \(d.name)", enabled: d.canControl, note: d.canControl ? nil : "unavailable")
             if d.canControl {
+                if d.mode == .software { row.suffix = " · software" }
                 row.onSlide = { [weak self] v in self?.slid(d.cgID, v) }
                 if let v = values[d.cgID] { row.show(v) }
                 rows[d.cgID] = row
