@@ -47,6 +47,8 @@ Monitors are numbered left → right by screen arrangement (0 is the built-in di
 ## Install
 Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later (Xcode 15.3+ or the Command Line Tools).
 
+> **Tested only on a MacBook Pro with Apple M5.** Other Apple Silicon Macs should work, but they haven't been tested.
+
 ```bash
 git clone https://github.com/mondeep31/mbright.git && cd mbright
 swift build -c release
