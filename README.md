@@ -128,7 +128,7 @@ skills/mbright/              agent skill
 
 ## Troubleshooting
 - **"no reply" / not controllable**: the monitor ignored DDC. Turn on DDC/CI in the monitor's on-screen menu. Some USB-C adapters, MST hubs, and DisplayLink docks don't forward DDC.
-- **`swiftc -O poc/ddc_probe.swift -o /tmp/ddc_probe && /tmp/ddc_probe`** shows what the DDC channel returns. If the replies are EDID bytes (`00 ff ff ff ff ff ff 00 …`) instead of a VCP reply, your adapter blocks DDC; mbright falls back to [software dimming](#software-dimming).
+- **`swiftc -O poc/ddc_probe.swift -o /tmp/ddc_probe && /tmp/ddc_probe`** shows what the DDC channel returns. If the replies are EDID bytes (`00 ff ff ff ff ff ff 00 …`) instead of a VCP reply, your adapter blocks DDC; mbright falls back to [software dimming](#software-dimming). Before giving up, mbright also tries the bridge address `0xB7`, which some USB-C bridges (MegaChips MCDP29xx) use to forward DDC/CI to the monitor. It is only used when a valid brightness reply comes back.
 - **Built-in HDMI on base M1/M2** often blocks DDC. USB-C works on those Macs, and M2 Pro, M3 and later are fine.
 - **Hotkeys do nothing**: check that Accessibility is granted (the log shows `event tap active`), then run `mbright daemon --verbose --no-menu` to see each decoded key.
 - Log: `~/Library/Logs/mbright.log`.

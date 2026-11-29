@@ -21,6 +21,10 @@ final class DDCService {
     let framebufferName: String
 
     private static let ddcAddress: UInt32 = 0x37
+    /// Some USB-C bridges (e.g. MegaChips MCDP29xx) answer 0x37 themselves and only forward DDC/CI
+    /// to the monitor at 0xB7. Chosen by `probe()`.
+    private static let bridgeAddress: UInt32 = 0xB7
+    private(set) var address: UInt32 = DDCService.ddcAddress
     private static let hostAddress: UInt32 = 0x51
 
     init(service: CFTypeRef, framebufferName: String) {
@@ -51,10 +55,10 @@ final class DDCService {
 
     private func send(_ payload: [UInt8]) -> Bool {
         var packet: [UInt8] = [0x80 | UInt8(payload.count)] + payload
-        var checksum = UInt8((Self.ddcAddress << 1) ^ Self.hostAddress)
+        var checksum = UInt8((Self.ddcAddress << 1) ^ Self.hostAddress)  // always 0x6E ^ 0x51, also at 0xB7
         for b in packet { checksum ^= b }
         packet.append(checksum)
-        return IOAVServiceWriteI2C(service, Self.ddcAddress, Self.hostAddress, &packet, UInt32(packet.count)) == kIOReturnSuccess
+        return IOAVServiceWriteI2C(service, address, Self.hostAddress, &packet, UInt32(packet.count)) == kIOReturnSuccess
     }
 
     /// Sends a VCP read request and returns the raw 11-byte reply, or nil if the I2C transfer failed.
@@ -62,7 +66,7 @@ final class DDCService {
         guard send([0x01, vcp.rawValue]) else { return nil }
         usleep(50_000)
         var reply = [UInt8](repeating: 0, count: 11)
-        return IOAVServiceReadI2C(service, Self.ddcAddress, 0, &reply, 11) == kIOReturnSuccess ? reply : nil
+        return IOAVServiceReadI2C(service, address, 0, &reply, 11) == kIOReturnSuccess ? reply : nil
     }
 
     private static func parse(_ reply: [UInt8], _ vcp: VCP) -> (current: Int, max: Int)? {
@@ -85,11 +89,22 @@ final class DDCService {
 
     /// True if the monitor answers a brightness read. Some hubs and adapters answer DDC reads with the EDID instead.
     func probe() -> Bool {
+        address = Self.ddcAddress
+        if probe(at: Self.ddcAddress) { return true }
+        // The adapter answered for the monitor; see whether it forwards DDC/CI at the bridge address.
+        // Only reads are sent here, and 0xB7 is used only if a valid VCP reply comes back.
+        address = Self.bridgeAddress
+        if probe(at: Self.bridgeAddress) { log("DDC works at bridge address 0xB7"); return true }
+        address = Self.ddcAddress
+        log("adapter blocks DDC (no valid reply at 0x37 or 0xB7)")
+        return false
+    }
+
+    private func probe(at chip: UInt32) -> Bool {
         for _ in 0..<3 {
             guard let reply = exchange(.brightness) else { usleep(20_000); continue }
-            if reply.starts(with: [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]) {
-                log("adapter returns EDID for DDC: blocked")
-                return false
+            if chip == Self.ddcAddress, reply.starts(with: [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]) {
+                return false  // the bridge returns the monitor's EDID instead of a DDC reply
             }
             if Self.parse(reply, .brightness) != nil { return true }
             usleep(40_000)
