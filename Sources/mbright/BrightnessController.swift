@@ -33,6 +33,7 @@ final class BrightnessController {
         let work = {
             self.displayList = DisplayManager.list()
             self.cache.removeAll()
+            SoftwareDimmer.sync(self.displayList)
             let list = self.displayList
             if let reason { log("displays refreshed (\(reason)): \(list.count) found") }
             onMain { self.onDisplaysChanged?(list) }

@@ -126,6 +126,8 @@ func reloadConfig() {
 
 func runDaemon(verbose: Bool, menu: Bool) -> Never {
     daemonVerbose = verbose
+    SoftwareDimmer.isDaemon = true
+    atexit { SoftwareDimmer.restoreAll() }  // a quit never leaves a dimmed screen
     controller.verbose = verbose
     setvbuf(stdout, nil, _IOLBF, 0)
     config = loadConfig()
