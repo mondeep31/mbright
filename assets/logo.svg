@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2440"/>
+      <stop offset="1" stop-color="#0a0d1a"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb648"/>
+      <stop offset="0.5" stop-color="#ff7a3d"/>
+      <stop offset="1" stop-color="#5b3fd9"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.5">
+      <stop offset="0" stop-color="#ffb648" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffb648" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="half"><rect x="0" y="0" width="512" height="1024"/></clipPath>
+  </defs>
+
+  <!-- macOS-style squircle tile -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#glow)"/>
+
+  <!-- monitor -->
+  <rect x="200" y="230" width="624" height="420" rx="44" fill="#0d1124" stroke="#e8ecff" stroke-width="28"/>
+  <rect x="236" y="266" width="552" height="348" rx="18" fill="url(#screen)"/>
+  <!-- stand -->
+  <path d="M452 664 L432 760 L592 760 L572 664 Z" fill="#e8ecff"/>
+  <rect x="372" y="752" width="280" height="30" rx="15" fill="#e8ecff"/>
+
+  <!-- brightness sun: left half solid, right half outline -->
+  <g transform="translate(512 440)">
+    <g stroke="#ffffff" stroke-width="22" stroke-linecap="round">
+      <line x1="0" y1="-150" x2="0" y2="-118"/>
+      <line x1="0" y1="118" x2="0" y2="150"/>
+      <line x1="-150" y1="0" x2="-118" y2="0"/>
+      <line x1="118" y1="0" x2="150" y2="0"/>
+      <line x1="-106" y1="-106" x2="-84" y2="-84"/>
+      <line x1="84" y1="84" x2="106" y2="106"/>
+      <line x1="-106" y1="106" x2="-84" y2="84"/>
+      <line x1="84" y1="-84" x2="106" y2="-106"/>
+    </g>
+    <circle r="78" fill="none" stroke="#ffffff" stroke-width="22"/>
+    <path d="M0 -78 A78 78 0 0 0 0 78 Z" fill="#ffffff"/>
+  </g>
+</svg>
