@@ -77,7 +77,7 @@ private func buildApp(from src: URL) throws {
         "CFBundleExecutable": "mbright",
         "CFBundleIconFile": "AppIcon",
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleShortVersionString": "0.2.0",
         "LSUIElement": true,
         "LSMinimumSystemVersion": "13.0",
     ]
