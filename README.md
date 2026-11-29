@@ -1,0 +1,126 @@
+<p align="center"><img src="assets/logo.svg" width="140" alt="mbright logo"></p>
+
+<h1 align="center">mbright</h1>
+
+<p align="center">
+  Per-monitor brightness control for Apple Silicon Macs: CLI, menu bar sliders, global hotkeys, and an agent skill.
+  <br><br>
+  <a href="https://github.com/mondeep31/mbright/actions/workflows/ci.yml"><img src="https://github.com/mondeep31/mbright/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20Silicon-black" alt="macOS 13+ Apple Silicon">
+</p>
+
+---
+
+macOS only controls the brightness of the built-in screen and Apple displays. External monitors expose brightness over **DDC/CI**, a small protocol on the display cable's I²C channel, and macOS ships no UI for it. Tools like MonitorControl change the monitor *under the mouse*. **mbright** gives every monitor its own keys, a slider, and a scriptable CLI. Because the CLI has a `--json` mode, AI agents can drive it too.
+
+```console
+$ mbright list
+0  Built-in Retina Display   25%   built-in
+1  MSI MP275QPG              19%   HDMI port (Port-HDMI@3)
+
+$ mbright set 1 40
+1  MSI MP275QPG: 40%
+```
+
+## Features
+- **CLI**: `list`, `get`, `set`, `up`, `down`. Targets can be a number, `builtin`, `external`, `all`, or part of a name. `--json` gives structured output.
+- **Global hotkeys**: one key pair per monitor (defaults below). Plain F1/F2 stay native for the laptop.
+- **Menu bar app**: a live slider per display, kept in sync with hotkey changes.
+- **Native Settings window**: record shortcuts, set step sizes, launch at login, see display and connection info.
+- **Connection detection**: tells the Mac's own HDMI port apart from direct USB-C, USB-C adapters, MST hubs, and Thunderbolt docks, with a note on how well DDC works on each.
+- **Agent skill**: [`skills/mbright/SKILL.md`](skills/mbright/SKILL.md) teaches Claude Code, Codex, and other agents to run "dim my monitor" through the CLI.
+
+## Default hotkeys
+| Keys | Action |
+|---|---|
+| ⌃F1 / ⌃F2 | monitor 1 down / up |
+| ⌃⌥F1 / ⌃⌥F2 | monitor 2 down / up |
+| ⌃⌥⌘F1 / ⌃⌥⌘F2 | all displays down / up |
+| ⌃⌥↓ / ⌃⌥↑ | display under the mouse down / up |
+| add ⇧ to any of the above | fine step (2% instead of 6%) |
+
+Monitors are numbered left → right by screen arrangement (0 is the built-in display). Both keyboard modes work: brightness media keys, and real F-keys with fn. Change the keys in **Settings → Shortcuts** or in `~/.config/mbright/config.json`.
+
+## Install
+Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later (Xcode 15.3+ or the Command Line Tools).
+
+```bash
+git clone https://github.com/mondeep31/mbright.git && cd mbright
+swift build -c release
+.build/release/mbright install
+```
+
+`install` does the following:
+1. Builds `~/Applications/mbright.app` with its icon.
+2. Signs it.
+3. Links `~/.local/bin/mbright` to the app binary so the CLI works anywhere.
+4. Installs a LaunchAgent (`com.mbright.daemon`) that runs the menu bar and hotkeys at login.
+
+Then grant **mbright** under System Settings → Privacy & Security → **Accessibility**. Only the hotkeys need it; the sliders and CLI work without it.
+
+Prebuilt `tar.gz` archives are attached to each [release](https://github.com/mondeep31/mbright/releases). To use one, run `xattr -dr com.apple.quarantine mbright-*/ && mbright-*/bin/mbright install`.
+
+`mbright uninstall` removes the LaunchAgent. `uninstall --all` also removes the app, the CLI link, and the config.
+
+### Signing (why the permission sometimes resets)
+macOS ties the Accessibility grant to the app's code signature. `install` picks the first of these it finds:
+1. `MBRIGHT_SIGN_IDENTITY`, set to an identity's name or SHA-1, or `-` to force ad-hoc signing.
+2. A **Developer ID Application** or **Apple Development** identity in your keychain.
+3. An identity whose name starts with "mbright".
+
+If none of these exist, it signs ad-hoc. An ad-hoc signature changes with every build, so you have to grant Accessibility again after each rebuild. Any certificate keeps the grant across rebuilds; a free Apple Development certificate from Xcode works.
+
+## For agents
+```bash
+mbright list --json
+mbright down external 10
+mbright set all 30 --json
+```
+Link the skill into your agent's skills folder:
+```bash
+ln -s "$PWD/skills/mbright" ~/.claude/skills/mbright   # Claude Code
+ln -s "$PWD/skills/mbright" ~/.codex/skills/mbright    # Codex
+```
+
+## How it works
+```
+ keyboard ──► CGEventTap ──► BrightnessController ──► DDCService ──► IOAVService I²C ──► monitor
+ menu slider ───────────────►   (cache, coalescing,     (VCP 0x10)
+ CLI ───────────────────────►    one write in flight)
+                                     └──► DisplayServices (built-in panel)
+```
+- **DDC on Apple Silicon**: Apple Silicon has no `IOFramebuffer` I²C, so mbright sends DDC packets through the private `IOAVServiceWriteI2C` / `ReadI2C` calls on each external `DCPAVServiceProxy`. It matches each service to its screen by EDID vendor/model through the `IOMobileFramebufferShim` registry entry.
+- **Built-in display**: uses the private `DisplayServices` framework, the same path the F1/F2 keys use.
+- **Hotkeys**: a session event tap decodes both `NX_SYSDEFINED` brightness media keys and plain F-key presses. It matches exact modifier sets and swallows matched events, so the laptop doesn't change at the same time.
+- **Smooth sliders**: DDC writes take roughly 50–100 ms. Slider drags keep only the latest value per display with one write in flight, and held hotkeys add up their deltas into a single write.
+- **Connection detection**: reads `IOPortTransportStateDisplayPort` nodes: the parent port type, the downstream-facing port type, sink count, and whether a CIO/Thunderbolt transport is active.
+
+## Project layout
+```
+Sources/mbright/
+  DDC.swift                  DDC/CI over IOAVService
+  Displays.swift             display discovery, built-in + external brightness
+  Connection.swift           HDMI / USB-C / hub / dock detection
+  Config.swift               config file + key binding parser
+  BrightnessController.swift shared cache and write coalescing
+  HotkeyDaemon.swift         event tap, key decoding, run loop
+  MenuBar.swift              status item with sliders
+  SettingsWindow.swift       native Settings window (AppKit + SwiftUI)
+  Install.swift              app bundle, signing, LaunchAgent
+  CLI.swift / main.swift     command-line interface
+poc/                         DDC proof of concept and a synthetic key poster for testing
+skills/mbright/              agent skill
+```
+
+## Troubleshooting
+- **"no reply" / not controllable**: the monitor ignored DDC. Turn on DDC/CI in the monitor's on-screen menu. Some USB-C adapters, MST hubs, and DisplayLink docks don't forward DDC.
+- **Built-in HDMI on base M1/M2** often blocks DDC. USB-C works on those Macs, and M2 Pro, M3 and later are fine.
+- **Hotkeys do nothing**: check that Accessibility is granted (the log shows `event tap active`), then run `mbright daemon --verbose --no-menu` to see each decoded key.
+- Log: `~/Library/Logs/mbright.log`.
+
+## Acknowledgements
+The DDC packet format and the Apple Silicon IOAVService approach follow [MonitorControl](https://github.com/MonitorControl/MonitorControl) (MIT).
+
+## License
+[MIT](LICENSE)
