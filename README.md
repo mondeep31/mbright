@@ -51,8 +51,10 @@ Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later (Xcode
 
 ### Homebrew (recommended)
 ```bash
-brew install mondeep31/tap/mbright
-mbright install
+brew tap mondeep31/tap
+brew trust --formula mondeep31/tap/mbright   # Homebrew 7+ only loads trusted third-party formulae
+brew install mbright
+mbright install                              # menu bar app, hotkeys, start at login
 ```
 Homebrew builds mbright from source, so macOS doesn't flag it as a downloaded app. `mbright install` then sets up the menu bar app and login item. After `brew upgrade mbright`, run `mbright install` again so the app picks up the new version.
 
