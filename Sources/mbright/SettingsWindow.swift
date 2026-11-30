@@ -29,13 +29,27 @@ private final class SettingsModel: ObservableObject {
         reloadConfig()
     }
 
-    /// Writes a per-display mode override ("auto", "ddc" or "software"), keyed by serial or name.
-    func setMode(_ mode: String, for d: Display) {
+    /// Edits a display's config entry (keyed by serial or name), dropping it once it is empty, then re-detects displays.
+    private func edit(_ d: Display, _ change: (inout RawDisplay) -> Void) {
         let key = d.serial ?? d.name
         var all = raw.displays ?? [:]
-        if mode == "auto" { all[key] = nil } else { all[key] = RawDisplay(mode: mode) }
+        var entry = all[key] ?? RawDisplay()
+        change(&entry)
+        all[key] = entry.mode == nil && entry.method == nil ? nil : entry
         raw.displays = all.isEmpty ? nil : all
+        saveAndRefresh()
+    }
+
+    /// Writes a per-display mode override ("auto", "ddc" or "software").
+    func setMode(_ mode: String, for d: Display) { edit(d) { $0.mode = mode == "auto" ? nil : mode } }
+
+    /// Writes a per-display software dimming method ("auto", "gamma" or "shade").
+    func setMethod(_ method: String, for d: Display) { edit(d) { $0.method = method == "auto" ? nil : method } }
+
+    /// Saves, and re-detects displays for settings that change how they are dimmed.
+    func saveAndRefresh() {
         save()
+        BrightnessController.shared.refreshDisplays(reason: "settings", wait: true)
     }
 
     private func isAction(_ b: RawBinding, _ slot: Slot) -> Bool {
@@ -198,6 +212,15 @@ private struct GeneralTab: View {
                 set: { model.raw.fineModifier = $0; model.save() })
     }
 
+    private var methodChoice: SwiftUI.Binding<String> {
+        SwiftUI.Binding(get: { (model.raw.softwareMethod ?? "gamma").lowercased() },
+                set: { model.raw.softwareMethod = $0; model.saveAndRefresh() })
+    }
+
+    private var split: SwiftUI.Binding<Int> {
+        SwiftUI.Binding(get: { model.raw.extendedSplit ?? 20 }, set: { model.raw.extendedSplit = $0; model.saveAndRefresh() })
+    }
+
     var body: some View {
         Form {
             Section {
@@ -208,6 +231,16 @@ private struct GeneralTab: View {
                     Text("Option").tag("opt")
                     Text("Command").tag("cmd")
                     Text("None").tag("none")
+                }
+            }
+            Section("Dimming without DDC") {
+                Picker("Software dimming method", selection: methodChoice) {
+                    Text("Gamma: keeps colour calibration").tag("gamma")
+                    Text("Shade: works with Night Shift and HDR").tag("shade")
+                }
+                Toggle("Extended dimming below the backlight minimum", isOn: SwiftUI.Binding(get: { model.raw.extendedDimming ?? false }, set: { model.raw.extendedDimming = $0; model.saveAndRefresh() }))
+                if model.raw.extendedDimming == true {
+                    Stepper("Backlight reaches 0 at slider \(split.wrappedValue)%", value: split, in: 10...40)
                 }
             }
             Section {
@@ -283,7 +316,15 @@ private struct DisplaysTab: View {
             modeOverride(serial: d.serial, name: d.name, in: model.raw).map { $0 == .ddc ? "ddc" : "software" } ?? "auto"
         } set: { v in
             model.setMode(v, for: d)
-            BrightnessController.shared.refreshDisplays(reason: "mode change", wait: true)
+            displays = BrightnessController.shared.snapshot()
+        }
+    }
+
+    private func methodOverride(_ d: Display) -> SwiftUI.Binding<String> {
+        SwiftUI.Binding {
+            (model.raw.displays?[d.serial ?? d.name]?.method ?? "auto").lowercased()
+        } set: { v in
+            model.setMethod(v, for: d)
             displays = BrightnessController.shared.snapshot()
         }
     }
@@ -295,13 +336,19 @@ private struct DisplaysTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(d.index)  \(d.name)").font(.headline)
                         Text(d.isBuiltIn ? "Built-in" : (d.connection?.summary ?? "unknown connection")).foregroundStyle(.secondary)
-                        Text("Mode: \(modeText(d))   Serial: \(d.serial ?? "–")")
+                        Text("Mode: \(modeText(d))\(d.usesSoftware ? " · \(d.method.rawValue)" : "")   Serial: \(d.serial ?? "–")")
                             .font(.caption).foregroundStyle(.secondary)
                         if !d.isBuiltIn {
                             Picker("Dimming", selection: override(d)) {
                                 Text("Auto").tag("auto")
                                 Text("DDC").tag("ddc")
                                 Text("Software").tag("software")
+                            }
+                            .pickerStyle(.segmented)
+                            Picker("Software method", selection: methodOverride(d)) {
+                                Text("Default").tag("auto")
+                                Text("Gamma").tag("gamma")
+                                Text("Shade").tag("shade")
                             }
                             .pickerStyle(.segmented)
                         }
@@ -324,7 +371,7 @@ final class SettingsWindow {
     private func tab<V: View>(_ label: String, _ symbol: String, _ view: V) -> NSTabViewItem {
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
-        host.preferredContentSize = NSSize(width: 520, height: 420)
+        host.preferredContentSize = NSSize(width: 520, height: 500)
         let item = NSTabViewItem(viewController: host)
         item.label = label
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
@@ -343,7 +390,7 @@ final class SettingsWindow {
         w.toolbarStyle = .preference
         w.title = "mbright Settings"
         w.isReleasedWhenClosed = false
-        w.setContentSize(NSSize(width: 520, height: 420))
+        w.setContentSize(NSSize(width: 520, height: 500))
         w.center()
         return w
     }
