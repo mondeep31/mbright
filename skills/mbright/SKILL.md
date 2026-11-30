@@ -34,6 +34,7 @@ Add `--json` for structured output. Exit code is 0 on success, 1 if a display fa
 - Values are percentages, so clamp to 0–100. Choose a sensible step yourself for "a bit" (about 10) or "a lot" (about 30).
 - After changing brightness, report the new values in one short line.
 - `mode: software` means the display is dimmed through its gamma table (a hub or adapter blocks DDC; it dims the picture, 0% is about 12% of full light, and it can only darken below the monitor's own OSD brightness). That needs the daemon running; without it the command fails with "uses software dimming; start the daemon". Don't restart the daemon yourself, tell the user.
+- `list --json` also shows `method` (`gamma` or `shade`) for software-dimmed displays and `extended` (bool) for DDC ones. With `extended: true` the lower part of the 0–100 scale dims in software after the backlight hits 0; that needs the daemon, so a CLI run without it moves the backlight only. Don't change these settings yourself.
 - If `controllable` is false or a command fails, the monitor didn't answer DDC. Show the `connection.note`. Common causes are a hub or adapter that blocks DDC, or DDC/CI being turned off in the monitor's on-screen menu.
 
 ## Don't

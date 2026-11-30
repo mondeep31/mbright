@@ -76,14 +76,29 @@ macOS ties the Accessibility grant to the app's code signature. `install` picks 
 If none of these exist, it signs ad-hoc. An ad-hoc signature changes with every build, so you have to grant Accessibility again after each rebuild. Any certificate keeps the grant across rebuilds; a free Apple Development certificate from Xcode works.
 
 ## Software dimming
-Some hubs and USB-C adapters block DDC, so the monitor can't be told to change its backlight. When mbright can't get a valid DDC reply from a monitor (`mbright list` shows `· software dimming`), it dims that display in software through its gamma table instead. Sliders, hotkeys, and the CLI work as usual.
+Some hubs and USB-C adapters block DDC, so the monitor can't be told to change its backlight. When mbright can't get a valid DDC reply from a monitor (`mbright list` shows `· software dimming`), it dims that display in software instead, by scaling its gamma table (the default) or with a dark overlay. Sliders, hotkeys, and the CLI work as usual.
 - It dims the picture, not the backlight, so blacks stay as bright as the backlight makes them. The slider is mapped to light output (compensating for display gamma), so it feels like a backlight: 50% looks half as bright and 0% is about 12% of full light, never black.
 - It can only darken. The monitor's own backlight stays wherever it was last set, so set the monitor's OSD brightness high (or run `mbright set 1 100` while it's still on a DDC-capable connection) before using it behind a hub.
+- Gamma dimming scales the display's own calibrated gamma table instead of replacing it, so its colour profile is kept.
 - It needs the daemon (`mbright install`): gamma only lasts while the process that set it lives. CLI commands on a software display go through the daemon and fail with a clear error if it isn't running. Quitting the daemon restores normal gamma.
 - The value is saved in `~/.config/mbright/state.json` and re-applied after login, wake, and display changes.
 - Override the choice per display in **Settings → Displays**, or in `config.json` (key is the serial or part of the name; `mode` is `auto`, `ddc`, or `software`):
 ```json
 "displays": { "YOUR-MONITOR-SERIAL": { "mode": "software" } }
+```
+
+### Shade method
+Gamma tables fight with Night Shift and HDR. With `"softwareMethod": "shade"` (in **Settings → General**, or per display with `"method": "shade"` in `displays`), mbright instead covers the display with a black, click-through window whose opacity follows the slider. Colour profiles, Night Shift and HDR keep working, and screenshots show the undimmed picture. The shade also dims the menu bar and Dock of that display, and it disappears when the daemon quits.
+```json
+"softwareMethod": "gamma",
+"displays": { "YOUR-MONITOR-SERIAL": { "method": "shade" } }
+```
+
+### Extended dimming
+A DDC monitor's backlight stops at its minimum, which can still be too bright at night. With `"extendedDimming": true` (off by default), the lower part of the slider keeps dimming in software once the backlight reaches 0: slider values from `extendedSplit` (default 20, range 10-40) up to 100 drive the backlight, and values below it dim the picture with the backlight at 0. Hotkeys, sliders, and the CLI all use the combined value. The CLI needs the daemon for this; without it only the backlight moves, and it prints a note.
+```json
+"extendedDimming": true,
+"extendedSplit": 20
 ```
 
 ### DDC vs software dimming
@@ -92,10 +107,10 @@ Software dimming does the job, but it's a fallback. Use a DDC-capable connection
 | | DDC (backlight) | Software dimming (hub/adapter) |
 |---|---|---|
 | What changes | the monitor's backlight | the picture signal (gamma table) |
-| Contrast at low brightness | kept: image stays clear | lower: whites and blacks move together, so it can feel murky |
+| Contrast at low brightness | kept: image stays clear | lower: whites and blacks move together, so it can feel murky (shade is the same) |
 | Range | the monitor's full 0–100 | from the monitor's own OSD brightness down to about 12% of it |
 | Persists without mbright | yes, the monitor stores it | no, it's reset when mbright quits |
-| Colour profile / Night Shift on that screen | untouched | overridden while dimmed below 100% |
+| Colour profile / Night Shift on that screen | untouched | gamma keeps the calibrated profile but conflicts with Night Shift and HDR; shade works with both |
 | Needs | a link that passes DDC | the mbright daemon running |
 
 ### Tested connections
@@ -107,7 +122,7 @@ All tested on a MacBook Pro (Apple M5).
 | USB-C → Amazon Basics 8-in-1 hub → HDMI | MSI MP275QPG | ❌ DDC: the bridge answers with the monitor's EDID → software dimming |
 | USB-C → Honeywell USB-C-to-HDMI adapter → HDMI | Lenovo R27q-30 | ❌ DDC: the adapter rejects DDC writes → software dimming |
 
-Two identical monitors are told apart by EDID serial number, so each one keeps its own port, DDC channel, and brightness.
+Two identical monitors are told apart by a match score (registry location, EDID serial, manufacture date, name), so each one keeps its own port, DDC channel, and brightness even when they have no serial.
 
 ### Why a hub can work on Linux but not on a Mac
 On Linux, the GPU driver exposes each DisplayPort output's I²C-over-AUX channel as `/dev/i2c-N`, and `ddcutil` talks to it directly. Many hub bridge chips forward those raw transactions to the monitor. On Apple Silicon, the display coprocessor (DCP) firmware owns that channel. Apps only get the private `IOAVService` I²C calls, and behind some bridges those calls reach the bridge instead of the monitor. On one tested Amazon Basics 8-in-1 hub, `0x37` returned the bridge's cached EDID and `0xB7` returned junk, so DDC can't work there and mbright falls back to software dimming. Windows' monitor API also often fails behind converters. Run `poc/ddc_probe.swift` to see what your adapter returns.
@@ -122,7 +137,8 @@ On Linux, the GPU driver exposes each DisplayPort output's I²C-over-AUX channel
   - `~/Library/Logs/mbright.log`
   - `~/Library/Application Support/mbright/daemon.sock` (owner-only)
 - **Built-in display:** uses the same `DisplayServices` call as the F1/F2 keys.
-- **Gamma (software dimming only):** affects only the dimmed display, and is restored when mbright quits or crashes, or when set to 100%.
+- **Gamma (software dimming only):** affects only the dimmed display, and is restored when mbright quits or crashes, or when set to 100%. mbright resets ColorSync gamma when it starts and on display changes, to read each display's calibrated table.
+- **Shade (software dimming only):** one borderless, click-through window per dimmed display. It lives only while the daemon runs.
 - **Accessibility / key events:** mbright needs this permission for the hotkeys. It only acts on the configured shortcut combinations and passes every other key through untouched. Keystrokes are never logged, except that `--verbose` logs key codes pressed with a modifier, for debugging.
 - **Uninstall:** run `mbright uninstall --all`, then remove mbright under Privacy & Security → Accessibility. Monitors keep the last brightness they were set to, as if you had used their buttons.
 
@@ -144,9 +160,10 @@ ln -s "$PWD/skills/mbright" ~/.codex/skills/mbright    # Codex
  menu slider ───────────────►   (cache, coalescing,     (VCP 0x10)
  CLI ───────────────────────►    one write in flight)
    (software displays: via          ├──► DisplayServices (built-in panel)
-    the daemon's socket)            └──► SoftwareDimmer (gamma, when DDC is blocked)
+    the daemon's socket)            └──► SoftwareDimmer (gamma or Shade, when DDC is blocked
+                                          or below the backlight minimum)
 ```
-- **DDC on Apple Silicon**: Apple Silicon has no `IOFramebuffer` I²C, so mbright sends DDC packets through the private `IOAVServiceWriteI2C` / `ReadI2C` calls on each external `DCPAVServiceProxy`. It matches each service to its screen by EDID vendor/model through the `IOMobileFramebufferShim` registry entry.
+- **DDC on Apple Silicon**: Apple Silicon has no `IOFramebuffer` I²C, so mbright sends DDC packets through the private `IOAVServiceWriteI2C` / `ReadI2C` calls on each external `DCPAVServiceProxy`. It matches each service to its screen through the `IOMobileFramebufferShim` registry entry: vendor/model must agree, and the registry location from CoreDisplay's info dictionary, the serial, the manufacture date and the name raise the score, so identical monitors pair correctly.
 - **Built-in display**: uses the private `DisplayServices` framework, the same path the F1/F2 keys use.
 - **Hotkeys**: a session event tap decodes both `NX_SYSDEFINED` brightness media keys and plain F-key presses. It matches exact modifier sets and swallows matched events, so the laptop doesn't change at the same time.
 - **Smooth sliders**: DDC writes take roughly 50–100 ms. Slider drags keep only the latest value per display with one write in flight, and held hotkeys add up their deltas into a single write.
@@ -158,6 +175,7 @@ Sources/mbright/
   DDC.swift                  DDC/CI over IOAVService
   Displays.swift             display discovery, built-in + external brightness
   SoftwareDimmer.swift       gamma-based dimming for displays without DDC
+  Shade.swift                overlay-window dimming (alternative to gamma)
   IPC.swift                  CLI -> daemon socket for software displays
   Connection.swift           HDMI / USB-C / hub / dock detection
   Config.swift               config file + key binding parser
@@ -179,7 +197,7 @@ skills/mbright/              agent skill
 - Log: `~/Library/Logs/mbright.log`.
 
 ## Acknowledgements
-The DDC packet format and the Apple Silicon IOAVService approach follow [MonitorControl](https://github.com/MonitorControl/MonitorControl) (MIT).
+The DDC packet format and the Apple Silicon IOAVService approach follow [MonitorControl](https://github.com/MonitorControl/MonitorControl) (MIT). Four more ideas come from it, reimplemented here: scaling the display's calibrated gamma table, score-based pairing of displays and framebuffers, the shade overlay as an alternative to gamma, and extended dimming below the backlight minimum.
 
 ## License
 [MIT](LICENSE)
