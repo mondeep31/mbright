@@ -36,6 +36,7 @@ final class BrightnessController {
             SoftwareDimmer.sync(self.displayList)
             let list = self.displayList
             if let reason { log("displays refreshed (\(reason)): \(list.count) found") }
+            for d in list where !d.isBuiltIn { log("display \(d.index) \(d.name): framebuffer match score \(d.matchScore), \(d.mode.rawValue)") }
             onMain { self.onDisplaysChanged?(list) }
         }
         if wait { ddcQueue.sync(execute: work) } else { ddcQueue.async(execute: work) }

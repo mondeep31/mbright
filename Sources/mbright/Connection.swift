@@ -61,8 +61,9 @@ private func portsWithActiveCIO() -> Set<Int> {
 
 enum ConnectionDetector {
     /// Returns the connection for a display identified by EDID vendor + product id.
-    /// `serial` (EDID numeric serial) tells identical monitors apart; without it the first match wins.
-    static func detect(vendor: UInt32, product: UInt32, serial: UInt32? = nil) -> Connection? {
+    /// `edid` (the display's own EDID, when known) or else `serial` (EDID numeric serial) tells identical
+    /// monitors apart; without either the first match wins.
+    static func detect(vendor: UInt32, product: UInt32, serial: UInt32? = nil, edid: Data? = nil) -> Connection? {
         let cio = portsWithActiveCIO()
         let nodes = entries(ofClass: "IOPortTransportStateDisplayPort")
         defer { nodes.forEach { IOObjectRelease($0) } }
@@ -73,11 +74,15 @@ enum ConnectionDetector {
             if let edid = meta["EDID"] as? Data, edid.count > 10, (UInt32(edid[8]) << 8 | UInt32(edid[9])) != vendor { return false }
             return true
         }
+        let byEDID = candidates.first { e in
+            guard let edid, let meta = prop(e, "Metadata") as? [String: Any] else { return false }
+            return meta["EDID"] as? Data == edid
+        }
         let bySerial = candidates.first { e in
             guard let serial, let meta = prop(e, "Metadata") as? [String: Any], let n = meta["SerialNumber"] as? Int else { return false }
             return usableSerial(UInt32(truncatingIfNeeded: n)) == serial
         }
-        for e in [bySerial ?? candidates.first].compactMap({ $0 }) {
+        for e in [byEDID ?? bySerial ?? candidates.first].compactMap({ $0 }) {
             let meta = prop(e, "Metadata") as? [String: Any] ?? [:]
             let portType = prop(e, "ParentBuiltInPortTypeDescription") as? String ?? ""
             let portNum = prop(e, "ParentBuiltInPortNumber") as? Int ?? 0

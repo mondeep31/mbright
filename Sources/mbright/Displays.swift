@@ -24,13 +24,14 @@ final class Display {
     let mode: Mode
     let ddcAvailable: Bool    // a DDC service exists and answers
     let connection: Connection?
+    let matchScore: Int       // how confidently a framebuffer (and so a DDC channel) was paired; 0 = none
     private var ddcMax: Int?  // cached after the first successful read
 
     init(cgID: CGDirectDisplayID, index: Int, name: String, isBuiltIn: Bool, vendor: UInt32, model: UInt32,
-         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?) {
+         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?, matchScore: Int = 0) {
         self.cgID = cgID; self.index = index; self.name = name; self.isBuiltIn = isBuiltIn
         self.vendor = vendor; self.model = model; self.serial = serial; self.ddc = ddc
-        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection
+        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection; self.matchScore = matchScore
     }
 
     var canControl: Bool { isBuiltIn ? dsGet != nil : (mode == .software || ddc != nil) }
@@ -64,8 +65,20 @@ final class Display {
     }
 }
 
+// CoreDisplay's per-display info dictionary (EDID-derived fields and the framebuffer's registry path).
+private let coreDisplay = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
+private typealias InfoFn = @convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?
+private let infoFn = dlsym(coreDisplay, "CoreDisplay_DisplayCreateInfoDictionary").map { unsafeBitCast($0, to: InfoFn.self) }
+
+private func displayInfo(_ id: CGDirectDisplayID) -> [String: Any] {
+    infoFn?(id)?.takeRetainedValue() as? [String: Any] ?? [:]
+}
+
 private struct FramebufferInfo {
     let name: String    // "dispext0"
+    let path: String    // IORegistry path, equals the display's IODisplayLocation
+    let year: Int?
+    let week: Int?
     let vendor: UInt32
     let model: UInt32
     let productName: String?
@@ -97,12 +110,29 @@ private func externalFramebuffers() -> [FramebufferInfo] {
         var nameBuf = [CChar](repeating: 0, count: 128)
         IORegistryEntryGetName(parent, &nameBuf)
         let name = String(cString: nameBuf).split(separator: "@").first.map(String.init) ?? ""
-        out.append(FramebufferInfo(name: name, vendor: UInt32(vendor), model: UInt32(model),
+        var pathBuf = [CChar](repeating: 0, count: 1024)
+        IORegistryEntryGetPath(e, kIOServicePlane, &pathBuf)
+        out.append(FramebufferInfo(name: name, path: String(cString: pathBuf),
+                                   year: attrs["YearOfManufacture"] as? Int, week: attrs["WeekOfManufacture"] as? Int,
+                                   vendor: UInt32(vendor), model: UInt32(model),
                                    productName: attrs["ProductName"] as? String,
                                    serial: attrs["AlphanumericSerialNumber"] as? String,
                                    serialNumber: (attrs["SerialNumber"] as? Int).map { UInt32(truncatingIfNeeded: $0) }))
     }
     return out.sorted { $0.name < $1.name }
+}
+
+/// How well a framebuffer fits a display; 0 means they are not the same model. The registry path is
+/// definitive, the rest (serial, manufacture date, name) separate identical monitors that lack it.
+private func matchScore(_ f: FramebufferInfo, vendor: UInt32, model: UInt32, serial: UInt32?, info: [String: Any]) -> Int {
+    guard f.vendor == vendor, f.model == model else { return 0 }
+    var score = 1
+    if let loc = info["IODisplayLocation"] as? String, loc == f.path { score += 10 }
+    if let serial, usableSerial(f.serialNumber) == serial { score += 2 }
+    if let y = f.year, let w = f.week, y == info["DisplayYearManufacture"] as? Int, w == info["DisplayWeekManufacture"] as? Int { score += 1 }
+    if let n = f.productName?.lowercased(), let names = info["DisplayProductName"] as? [String: String],
+       let name = names["en_US"] ?? names.values.first, name.lowercased() == n { score += 1 }
+    return score
 }
 
 enum DisplayManager {
@@ -118,7 +148,7 @@ enum DisplayManager {
             (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { ($0.uint32Value, s.localizedName) }
         })
 
-        var framebuffers = externalFramebuffers()
+        let framebuffers = externalFramebuffers()
         let services = DDCService.all()
 
         let rawConfig = loadRawConfig()
@@ -132,17 +162,26 @@ enum DisplayManager {
             result.append(Display(cgID: id, index: 0, name: screenNames[id] ?? "Built-in Display", isBuiltIn: true,
                                   vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id), serial: nil, ddc: nil, mode: .builtIn, ddcAvailable: false, connection: nil))
         }
+        // Pair displays with framebuffers by score, best first, each used once.
+        let infos = externals.map(displayInfo)
+        let serials = externals.map { usableSerial(CGDisplaySerialNumber($0)) }
+        var pairs: [(display: Int, fb: Int, score: Int)] = []
+        for (i, id) in externals.enumerated() {
+            for (k, f) in framebuffers.enumerated() {
+                let score = matchScore(f, vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id), serial: serials[i], info: infos[i])
+                if score > 0 { pairs.append((i, k, score)) }
+            }
+        }
+        pairs.sort { $0.score != $1.score ? $0.score > $1.score : ($0.display, $0.fb) < ($1.display, $1.fb) }
+        var matched: [Int: (fb: FramebufferInfo, score: Int)] = [:]
+        var usedFramebuffers = Set<Int>()
+        for p in pairs where matched[p.display] == nil && !usedFramebuffers.contains(p.fb) {
+            matched[p.display] = (framebuffers[p.fb], p.score)
+            usedFramebuffers.insert(p.fb)
+        }
         for (i, id) in externals.enumerated() {
             let vendor = CGDisplayVendorNumber(id), model = CGDisplayModelNumber(id)
-            // Match to a framebuffer by EDID vendor/model, and by serial so identical monitors don't get
-            // swapped; monitors without a usable serial are taken in order.
-            let serialNumber = usableSerial(CGDisplaySerialNumber(id))
-            var fb: FramebufferInfo?
-            let sameModel = { (f: FramebufferInfo) in f.vendor == vendor && f.model == model }
-            if let k = framebuffers.firstIndex(where: { sameModel($0) && serialNumber != nil && usableSerial($0.serialNumber) == serialNumber })
-                ?? framebuffers.firstIndex(where: sameModel) {
-                fb = framebuffers.remove(at: k)
-            }
+            let fb = matched[i]?.fb
             let ddc = fb.flatMap { f in services.first { $0.framebufferName == f.name } }
             let name = screenNames[id] ?? fb?.productName ?? "Display \(i + 1)"
             let ddcAvailable = ddc?.probe() ?? false
@@ -150,7 +189,8 @@ enum DisplayManager {
             result.append(Display(cgID: id, index: i + 1, name: name,
                                   isBuiltIn: false, vendor: vendor, model: model, serial: fb?.serial, ddc: ddc,
                                   mode: mode, ddcAvailable: ddcAvailable,
-                                  connection: ConnectionDetector.detect(vendor: vendor, product: model, serial: serialNumber)))
+                                  connection: ConnectionDetector.detect(vendor: vendor, product: model, serial: serials[i], edid: infos[i]["IODisplayEDID"] as? Data),
+                                  matchScore: matched[i]?.score ?? 0))
         }
         return result
     }
