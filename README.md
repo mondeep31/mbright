@@ -49,6 +49,14 @@ Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later (Xcode
 
 > **Tested only on a MacBook Pro with Apple M5.** Other Apple Silicon Macs should work, but they haven't been tested.
 
+### Homebrew (recommended)
+```bash
+brew install mondeep31/tap/mbright
+mbright install
+```
+Homebrew builds mbright from source, so macOS doesn't flag it as a downloaded app. `mbright install` then sets up the menu bar app and login item. After `brew upgrade mbright`, run `mbright install` again so the app picks up the new version.
+
+### From source
 ```bash
 git clone https://github.com/mondeep31/mbright.git && cd mbright
 swift build -c release

@@ -47,8 +47,11 @@ private func signingIdentity() -> (hash: String, name: String)? {
 private func findIcon(from exe: URL) -> URL? {
     var dir = exe.deletingLastPathComponent()
     while dir.path != "/" {
-        let c = dir.appendingPathComponent("assets/AppIcon.icns")
-        if FileManager.default.fileExists(atPath: c.path) { return c }
+        // assets/ in a source checkout or release archive; share/mbright/assets/ in a Homebrew keg.
+        for rel in ["assets/AppIcon.icns", "share/mbright/assets/AppIcon.icns"] {
+            let c = dir.appendingPathComponent(rel)
+            if FileManager.default.fileExists(atPath: c.path) { return c }
+        }
         dir.deleteLastPathComponent()
     }
     return nil
@@ -77,7 +80,7 @@ private func buildApp(from src: URL) throws {
         "CFBundleExecutable": "mbright",
         "CFBundleIconFile": "AppIcon",
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": "0.3.0",
+        "CFBundleShortVersionString": "0.3.1",
         "LSUIElement": true,
         "LSMinimumSystemVersion": "13.0",
     ]
