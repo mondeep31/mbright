@@ -98,6 +98,17 @@ Software dimming does the job, but it's a fallback. Use a DDC-capable connection
 | Colour profile / Night Shift on that screen | untouched | overridden while dimmed below 100% |
 | Needs | a link that passes DDC | the mbright daemon running |
 
+### Tested connections
+All tested on a MacBook Pro (Apple M5).
+
+| Connection | Monitor | Result |
+|---|---|---|
+| Mac HDMI port → HDMI | MSI MP275QPG, Lenovo R27q-30 | ✅ DDC (backlight) |
+| USB-C → Amazon Basics 8-in-1 hub → HDMI | MSI MP275QPG | ❌ DDC: the bridge answers with the monitor's EDID → software dimming |
+| USB-C → Honeywell USB-C-to-HDMI adapter → HDMI | Lenovo R27q-30 | ❌ DDC: the adapter rejects DDC writes → software dimming |
+
+Two identical monitors are told apart by EDID serial number, so each one keeps its own port, DDC channel, and brightness.
+
 ### Why a hub can work on Linux but not on a Mac
 On Linux, the GPU driver exposes each DisplayPort output's I²C-over-AUX channel as `/dev/i2c-N`, and `ddcutil` talks to it directly. Many hub bridge chips forward those raw transactions to the monitor. On Apple Silicon, the display coprocessor (DCP) firmware owns that channel. Apps only get the private `IOAVService` I²C calls, and behind some bridges those calls reach the bridge instead of the monitor. On one tested Amazon Basics 8-in-1 hub, `0x37` returned the bridge's cached EDID and `0xB7` returned junk, so DDC can't work there and mbright falls back to software dimming. Windows' monitor API also often fails behind converters. Run `poc/ddc_probe.swift` to see what your adapter returns.
 
