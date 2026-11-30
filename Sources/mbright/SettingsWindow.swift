@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import SwiftUI
 
 private let daemonLabel = "com.mbright.daemon"
@@ -21,8 +22,15 @@ private let slots: [Slot] = [
 ]
 
 /// Edits a copy of the config file; every change is written back and the daemon reloads it.
+/// View state lives here as @Published properties rather than SwiftUI @State: on the macOS 27 SDK
+/// @State is a macro whose plugin ships only with Xcode, so it can't build with the Command Line Tools.
 private final class SettingsModel: ObservableObject {
     @Published var raw = loadRawConfig()
+    @Published var launchAtLogin = launchAtLoginEnabled()
+    @Published var trusted = AXIsProcessTrusted()
+    @Published var displays = BrightnessController.shared.snapshot()
+
+    func refreshDisplayList() { displays = BrightnessController.shared.snapshot() }
 
     func save() {
         saveConfig(raw)
@@ -203,8 +211,6 @@ private func launchAtLoginEnabled() -> Bool {
 
 private struct GeneralTab: View {
     @ObservedObject var model: SettingsModel
-    @State private var launchAtLogin = launchAtLoginEnabled()
-    @State private var trusted = AXIsProcessTrusted()
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     private var fineChoice: SwiftUI.Binding<String> {
@@ -244,12 +250,12 @@ private struct GeneralTab: View {
                 }
             }
             Section {
-                Toggle("Launch at login", isOn: SwiftUI.Binding(get: { launchAtLogin }, set: { on in
+                Toggle("Launch at login", isOn: SwiftUI.Binding(get: { model.launchAtLogin }, set: { on in
                     run("/bin/launchctl", [on ? "enable" : "disable", "gui/\(getuid())/\(daemonLabel)"])
-                    launchAtLogin = launchAtLoginEnabled()
+                    model.launchAtLogin = launchAtLoginEnabled()
                 }))
                 LabeledContent("Accessibility (needed for hotkeys)") {
-                    if trusted {
+                    if model.trusted {
                         Label("Granted", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
                         Button("Open Accessibility Settings") {
@@ -260,7 +266,7 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
-        .onReceive(timer) { _ in trusted = AXIsProcessTrusted() }
+        .onReceive(timer) { _ in model.trusted = AXIsProcessTrusted() }
     }
 }
 
@@ -301,7 +307,6 @@ private struct ShortcutsTab: View {
 
 private struct DisplaysTab: View {
     @ObservedObject var model: SettingsModel
-    @State private var displays = BrightnessController.shared.snapshot()
 
     private func modeText(_ d: Display) -> String {
         switch d.mode {
@@ -316,7 +321,7 @@ private struct DisplaysTab: View {
             modeOverride(serial: d.serial, name: d.name, in: model.raw).map { $0 == .ddc ? "ddc" : "software" } ?? "auto"
         } set: { v in
             model.setMode(v, for: d)
-            displays = BrightnessController.shared.snapshot()
+            model.refreshDisplayList()
         }
     }
 
@@ -325,14 +330,14 @@ private struct DisplaysTab: View {
             (model.raw.displays?[d.serial ?? d.name]?.method ?? "auto").lowercased()
         } set: { v in
             model.setMethod(v, for: d)
-            displays = BrightnessController.shared.snapshot()
+            model.refreshDisplayList()
         }
     }
 
     var body: some View {
         Form {
             Section("Monitor numbers go left → right by screen arrangement.") {
-                ForEach(displays, id: \.cgID) { d in
+                ForEach(model.displays, id: \.cgID) { d in
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(d.index)  \(d.name)").font(.headline)
                         Text(d.isBuiltIn ? "Built-in" : (d.connection?.summary ?? "unknown connection")).foregroundStyle(.secondary)
@@ -354,11 +359,11 @@ private struct DisplaysTab: View {
                         }
                     }
                 }
-                Button("Refresh") { displays = BrightnessController.shared.snapshot() }
+                Button("Refresh") { model.refreshDisplayList() }
             }
         }
         .formStyle(.grouped)
-        .onAppear { displays = BrightnessController.shared.snapshot() }
+        .onAppear { model.refreshDisplayList() }
     }
 }
 
