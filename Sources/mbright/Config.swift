@@ -1,8 +1,9 @@
 import Foundation
 
+/// Diagnostics go to stderr so CLI output (especially `--json`) stays clean; the LaunchAgent sends
+/// both streams to the same log file.
 func log(_ msg: String) {
-    print(msg)
-    fflush(stdout)
+    FileHandle.standardError.write(Data((msg + "\n").utf8))
 }
 
 struct Modifiers: OptionSet, Hashable {
