@@ -45,7 +45,7 @@ $ mbright set 1 40
 Monitors are numbered left → right by screen arrangement (0 is the built-in display). Both keyboard modes work: brightness media keys, and real F-keys with fn. Change the keys in **Settings → Shortcuts** or in `~/.config/mbright/config.json`.
 
 ## Install
-Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later (Xcode 15.3+ or the Command Line Tools).
+Requires an Apple Silicon Mac, macOS 13 or later, and Swift 5.10 or later. Xcode isn't needed: the Command Line Tools (`xcode-select --install`) are enough.
 
 > **Tested only on a MacBook Pro with Apple M5.** Other Apple Silicon Macs should work, but they haven't been tested.
 
@@ -56,7 +56,9 @@ brew trust --formula mondeep31/tap/mbright   # Homebrew 7+ only loads trusted th
 brew install mbright
 mbright install                              # menu bar app, hotkeys, start at login
 ```
-Homebrew builds mbright from source, so macOS doesn't flag it as a downloaded app. `mbright install` then sets up the menu bar app and login item. After `brew upgrade mbright`, run `mbright install` again so the app picks up the new version.
+Homebrew builds mbright from source, so macOS doesn't flag it as a downloaded app. `mbright install` then sets up the menu bar app and login item. After `brew upgrade mbright`, run `mbright install` again so the app picks up the new version. The formula lives in [mondeep31/homebrew-tap](https://github.com/mondeep31/homebrew-tap).
+
+To remove a Homebrew install: `mbright uninstall --all && brew uninstall mbright`, then remove mbright under Privacy & Security → Accessibility.
 
 ### From source
 ```bash
@@ -200,11 +202,25 @@ skills/mbright/              agent skill
 ```
 
 ## Troubleshooting
+- **`brew install` fails with "Your Xcode is too outdated" or "Your Command Line Tools (CLT) does not support macOS …"**: Homebrew needs tools that match your macOS. If you don't use Xcode, remove it and install current Command Line Tools:
+  ```bash
+  osascript -e 'tell application "Finder" to delete POSIX file "/Applications/Xcode.app"'   # moves Xcode to the Trash
+  sudo rm -rf /Library/Developer/CommandLineTools
+  xcode-select --install
+  sudo xcode-select -s /Library/Developer/CommandLineTools
+  ```
+  If you do use Xcode, update it from the App Store instead. Then `brew doctor` should be clean.
+- **`Refusing to load formula … from untrusted tap`**: run `brew trust --formula mondeep31/tap/mbright` (Homebrew 7+).
 - **"no reply" / not controllable**: the monitor ignored DDC. Turn on DDC/CI in the monitor's on-screen menu. Some USB-C adapters, MST hubs, and DisplayLink docks don't forward DDC.
 - **`swiftc -O poc/ddc_probe.swift -o /tmp/ddc_probe && /tmp/ddc_probe`** shows what the DDC channel returns. If the replies are EDID bytes (`00 ff ff ff ff ff ff 00 …`) instead of a VCP reply, your adapter blocks DDC; mbright falls back to [software dimming](#software-dimming). Before giving up, mbright also tries the bridge address `0xB7`, which some USB-C bridges (MegaChips MCDP29xx) use to forward DDC/CI to the monitor. It is only used when a valid brightness reply comes back.
 - **Built-in HDMI on base M1/M2** often blocks DDC. USB-C works on those Macs, and M2 Pro, M3 and later are fine.
 - **Hotkeys do nothing**: check that Accessibility is granted (the log shows `event tap active`), then run `mbright daemon --verbose --no-menu` to see each decoded key.
 - Log: `~/Library/Logs/mbright.log`.
+
+## Releasing
+1. Bump `CFBundleShortVersionString` in `Sources/mbright/Install.swift`, commit, then tag and push: `git tag -a vX.Y.Z -m "…" && git push origin main vX.Y.Z`.
+2. The [Release workflow](.github/workflows/release.yml) builds and attaches `mbright-vX.Y.Z-macos-arm64.tar.gz` and its SHA-256.
+3. Update the Homebrew formula in [mondeep31/homebrew-tap](https://github.com/mondeep31/homebrew-tap): set `url` to the tag's source archive and `sha256` to `curl -sL https://github.com/mondeep31/mbright/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256`. The tap's CI audits, builds and tests the formula on every push.
 
 ## Acknowledgements
 The DDC packet format and the Apple Silicon IOAVService approach follow [MonitorControl](https://github.com/MonitorControl/MonitorControl) (MIT). Four more ideas come from it, reimplemented here: scaling the display's calibrated gamma table, score-based pairing of displays and framebuffers, the shade overlay as an alternative to gamma, and extended dimming below the backlight minimum.
