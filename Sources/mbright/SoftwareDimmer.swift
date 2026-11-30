@@ -1,4 +1,5 @@
 // Software dimming through the display's gamma table, for monitors whose DDC link is blocked.
+// The display's calibrated table is scaled rather than replaced, so its colour profile survives.
 // Gamma only lasts while the owning process lives, so only the daemon applies it.
 import CoreGraphics
 import Foundation
@@ -25,6 +26,17 @@ enum SoftwareDimmer {
     }()
     private static var applied = Set<CGDirectDisplayID>()
 
+    /// A display's transfer table at full brightness: what `apply` scales.
+    private struct Ramp { var r, g, b: [CGGammaValue] }
+    private static var baselines: [CGDirectDisplayID: Ramp] = [:]
+
+    private static func capture(_ id: CGDirectDisplayID) -> Ramp? {
+        var ramp = Ramp(r: [CGGammaValue](repeating: 0, count: 256), g: [CGGammaValue](repeating: 0, count: 256), b: [CGGammaValue](repeating: 0, count: 256))
+        var count: UInt32 = 0
+        guard CGGetDisplayTransferByTable(id, 256, &ramp.r, &ramp.g, &ramp.b, &count) == .success, count > 0 else { return nil }
+        return Ramp(r: Array(ramp.r.prefix(Int(count))), g: Array(ramp.g.prefix(Int(count))), b: Array(ramp.b.prefix(Int(count))))
+    }
+
     private static func key(_ d: Display) -> String { d.serial ?? String(format: "%04x-%04x", d.vendor, d.model) }
 
     static func value(for d: Display) -> Int { state[key(d)] ?? 100 }
@@ -41,17 +53,20 @@ enum SoftwareDimmer {
     private static func apply(_ id: CGDirectDisplayID, _ percent: Int) -> Bool {
         let f = Float(signalFactor(percent))
         applied.insert(id)
-        return CGSetDisplayTransferByFormula(id, 0, f, 1, 0, f, 1, 0, f, 1) == .success
+        guard let b = baselines[id] else { return CGSetDisplayTransferByFormula(id, 0, f, 1, 0, f, 1, 0, f, 1) == .success }
+        return CGSetDisplayTransferByTable(id, UInt32(b.r.count), b.r.map { $0 * f }, b.g.map { $0 * f }, b.b.map { $0 * f }) == .success
     }
 
     /// Re-applies saved values to software displays (macOS resets gamma on reconfiguration and wake)
-    /// and resets displays that left software mode.
+    /// and resets displays that left software mode. Baselines are read right after a ColorSync reset,
+    /// so they never include a previous dim (we own every software dim).
     static func sync(_ displays: [Display]) {
-        for d in displays where d.mode == .software { apply(d.cgID, value(for: d)) }
-        for id in applied where !displays.contains(where: { $0.cgID == id && $0.mode == .software }) {
-            apply(id, 100)
-            applied.remove(id)
-        }
+        let soft = displays.filter { $0.mode == .software }
+        if !soft.isEmpty || !applied.isEmpty { CGDisplayRestoreColorSyncSettings() }
+        baselines.removeAll()
+        for d in soft { baselines[d.cgID] = capture(d.cgID) }
+        for d in soft { apply(d.cgID, value(for: d)) }
+        applied.formIntersection(soft.map(\.cgID))  // the reset above already cleaned the rest
     }
 
     static func restoreAll() { CGDisplayRestoreColorSyncSettings() }
