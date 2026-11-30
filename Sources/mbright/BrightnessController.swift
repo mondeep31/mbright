@@ -34,6 +34,8 @@ final class BrightnessController {
             self.displayList = DisplayManager.list()
             self.cache.removeAll()
             SoftwareDimmer.sync(self.displayList)
+            // A lit backlight means no software dim; drop a stale one left from when the display was software-dimmed.
+            for d in self.displayList where d.extendedSplit.map({ (d.getBrightness() ?? 0) > $0 }) == true { SoftwareDimmer.set(d, 100) }
             let list = self.displayList
             if let reason { log("displays refreshed (\(reason)): \(list.count) found") }
             for d in list where !d.isBuiltIn { log("display \(d.index) \(d.name): framebuffer match score \(d.matchScore), \(d.mode.rawValue)") }

@@ -30,12 +30,15 @@ struct DisplayJSON: Codable {
     let connection: Connection?
     let mode: Display.Mode
     let ddcAvailable: Bool
+    let method: DimMethod?   // software-dimmed displays: how
+    let extended: Bool?      // DDC displays: dims past the backlight minimum
 }
 
 func json(_ d: Display, brightness: Int?) -> DisplayJSON {
     DisplayJSON(id: d.index, name: d.name, builtIn: d.isBuiltIn, controllable: d.canControl,
                 brightness: brightness, serial: d.serial, connection: d.connection,
-                mode: d.mode, ddcAvailable: d.ddcAvailable)
+                mode: d.mode, ddcAvailable: d.ddcAvailable,
+                method: d.usesSoftware ? d.method : nil, extended: d.mode == .ddc ? d.extendedSplit != nil : nil)
 }
 
 func printJSON<T: Encodable>(_ value: T) {
@@ -83,6 +86,11 @@ func runCLI(_ argv: [String]) -> Never {
     if ["get", "set", "up", "down"].contains(command), args.count >= 2, !IPC.daemonRunning,
        let d = resolve(args[1], in: displays).first(where: { $0.mode == .software }) {
         fail("display \(d.index) uses software dimming; start the daemon (mbright install)")
+    }
+
+    if ["get", "set", "up", "down"].contains(command), args.count >= 2, !IPC.daemonRunning,
+       resolve(args[1], in: displays).contains(where: { $0.extendedSplit != nil }) {
+        FileHandle.standardError.write("note: extended dimming needs the daemon; using the backlight only\n".data(using: .utf8)!)
     }
 
     switch command {

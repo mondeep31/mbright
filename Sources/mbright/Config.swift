@@ -91,6 +91,8 @@ struct RawConfig: Codable {
     var bindings: [RawBinding]?
     var menuBar: Bool?
     var softwareMethod: String?           // "gamma" (default) or "shade"
+    var extendedDimming: Bool?            // keep dimming in software once a DDC backlight reaches 0
+    var extendedSplit: Int?               // slider value (10–40, default 20) where the backlight hits 0
     var displays: [String: RawDisplay]?   // keyed by serial or name substring
 }
 

@@ -65,7 +65,7 @@ enum SoftwareDimmer {
     /// and clears displays that left software mode or switched method. Baselines are read right after
     /// a ColorSync reset, so they never include a previous dim (we own every software dim).
     static func sync(_ displays: [Display]) {
-        let soft = displays.filter { $0.mode == .software }
+        let soft = displays.filter(\.usesSoftware)
         let gamma = soft.filter { $0.method == .gamma }
         if !gamma.isEmpty || applied.values.contains(.gamma) { CGDisplayRestoreColorSyncSettings() }
         baselines.removeAll()

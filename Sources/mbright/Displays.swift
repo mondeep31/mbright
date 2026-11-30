@@ -25,15 +25,19 @@ final class Display {
     let ddcAvailable: Bool    // a DDC service exists and answers
     let connection: Connection?
     let method: DimMethod     // how software dimming is drawn
+    let extendedSplit: Int?   // DDC display with extended dimming: the slider value where the backlight reaches 0
     let matchScore: Int       // how confidently a framebuffer (and so a DDC channel) was paired; 0 = none
     private var ddcMax: Int?  // cached after the first successful read
 
     init(cgID: CGDirectDisplayID, index: Int, name: String, isBuiltIn: Bool, vendor: UInt32, model: UInt32,
-         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?, method: DimMethod = .gamma, matchScore: Int = 0) {
+         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?, method: DimMethod = .gamma, extendedSplit: Int? = nil, matchScore: Int = 0) {
         self.cgID = cgID; self.index = index; self.name = name; self.isBuiltIn = isBuiltIn
         self.vendor = vendor; self.model = model; self.serial = serial; self.ddc = ddc
-        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection; self.method = method; self.matchScore = matchScore
+        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection; self.method = method; self.extendedSplit = extendedSplit; self.matchScore = matchScore
     }
+
+    /// Dimmed by mbright itself (gamma or shade): a software display, or a DDC one dimming past its backlight minimum.
+    var usesSoftware: Bool { mode == .software || extendedSplit != nil }
 
     var canControl: Bool { isBuiltIn ? dsGet != nil : (mode == .software || ddc != nil) }
 
@@ -45,9 +49,14 @@ final class Display {
             return Int((v * 100).rounded())
         }
         if mode == .software { return SoftwareDimmer.isDaemon ? SoftwareDimmer.value(for: self) : IPC.get(cgID) }
+        // Extended dimming needs the daemon (it owns the software part); without it only the backlight moves.
+        if extendedSplit != nil, !SoftwareDimmer.isDaemon, let v = IPC.get(cgID) { return v }
         guard let r = ddc?.read(.brightness) else { return nil }
         ddcMax = r.max
-        return Int((Double(r.current) * 100 / Double(r.max)).rounded())
+        let backlight = Double(r.current) * 100 / Double(r.max)
+        guard let split = extendedSplit.map(Double.init), SoftwareDimmer.isDaemon else { return Int(backlight.rounded()) }
+        // Slider 0...split dims in software with the backlight at 0; split...100 is the backlight.
+        return Int((backlight > 0 ? split + backlight * (100 - split) / 100 : Double(SoftwareDimmer.value(for: self)) * split / 100).rounded())
     }
 
     @discardableResult
@@ -58,6 +67,14 @@ final class Display {
             return dsSet(cgID, Float(p) / 100) == 0
         }
         if mode == .software { return SoftwareDimmer.isDaemon ? SoftwareDimmer.set(self, p) : IPC.set(cgID, p) != nil }
+        guard let split = extendedSplit.map(Double.init) else { return writeBacklight(p) }
+        guard SoftwareDimmer.isDaemon else { return IPC.set(cgID, p) != nil || writeBacklight(p) }
+        let v = Double(p)
+        return writeBacklight(v >= split ? Int(((v - split) * 100 / (100 - split)).rounded()) : 0)
+            && SoftwareDimmer.set(self, v >= split ? 100 : Int((v * 100 / split).rounded()))
+    }
+
+    private func writeBacklight(_ p: Int) -> Bool {
         guard let ddc else { return false }
         // Most monitors use max=100; scale for the ones that don't.
         if ddcMax == nil { ddcMax = ddc.read(.brightness, attempts: 2)?.max }
@@ -192,6 +209,7 @@ enum DisplayManager {
                                   mode: mode, ddcAvailable: ddcAvailable,
                                   connection: ConnectionDetector.detect(vendor: vendor, product: model, serial: serials[i], edid: infos[i]["IODisplayEDID"] as? Data),
                                   method: dimMethod(serial: fb?.serial, name: name, in: rawConfig),
+                                  extendedSplit: mode == .ddc && rawConfig.extendedDimming == true ? max(10, min(40, rawConfig.extendedSplit ?? 20)) : nil,
                                   matchScore: matched[i]?.score ?? 0))
         }
         return result
