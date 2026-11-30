@@ -70,6 +70,13 @@ private struct FramebufferInfo {
     let model: UInt32
     let productName: String?
     let serial: String?
+    let serialNumber: UInt32?  // EDID numeric serial, same value as CGDisplaySerialNumber
+}
+
+/// EDID numeric serial, or nil for the placeholders monitors use when they have none.
+func usableSerial(_ n: UInt32?) -> UInt32? {
+    guard let n, n != 0, n != 0xFFFF_FFFF else { return nil }
+    return n
 }
 
 /// External framebuffers and the EDID identity of whatever is plugged into them.
@@ -92,7 +99,8 @@ private func externalFramebuffers() -> [FramebufferInfo] {
         let name = String(cString: nameBuf).split(separator: "@").first.map(String.init) ?? ""
         out.append(FramebufferInfo(name: name, vendor: UInt32(vendor), model: UInt32(model),
                                    productName: attrs["ProductName"] as? String,
-                                   serial: attrs["AlphanumericSerialNumber"] as? String))
+                                   serial: attrs["AlphanumericSerialNumber"] as? String,
+                                   serialNumber: (attrs["SerialNumber"] as? Int).map { UInt32(truncatingIfNeeded: $0) }))
     }
     return out.sorted { $0.name < $1.name }
 }
@@ -126,9 +134,13 @@ enum DisplayManager {
         }
         for (i, id) in externals.enumerated() {
             let vendor = CGDisplayVendorNumber(id), model = CGDisplayModelNumber(id)
-            // Match to a framebuffer by EDID vendor/model; identical monitors are taken in order.
+            // Match to a framebuffer by EDID vendor/model, and by serial so identical monitors don't get
+            // swapped; monitors without a usable serial are taken in order.
+            let serialNumber = usableSerial(CGDisplaySerialNumber(id))
             var fb: FramebufferInfo?
-            if let k = framebuffers.firstIndex(where: { $0.vendor == vendor && $0.model == model }) {
+            let sameModel = { (f: FramebufferInfo) in f.vendor == vendor && f.model == model }
+            if let k = framebuffers.firstIndex(where: { sameModel($0) && serialNumber != nil && usableSerial($0.serialNumber) == serialNumber })
+                ?? framebuffers.firstIndex(where: sameModel) {
                 fb = framebuffers.remove(at: k)
             }
             let ddc = fb.flatMap { f in services.first { $0.framebufferName == f.name } }
@@ -138,7 +150,7 @@ enum DisplayManager {
             result.append(Display(cgID: id, index: i + 1, name: name,
                                   isBuiltIn: false, vendor: vendor, model: model, serial: fb?.serial, ddc: ddc,
                                   mode: mode, ddcAvailable: ddcAvailable,
-                                  connection: ConnectionDetector.detect(vendor: vendor, product: model)))
+                                  connection: ConnectionDetector.detect(vendor: vendor, product: model, serial: serialNumber)))
         }
         return result
     }

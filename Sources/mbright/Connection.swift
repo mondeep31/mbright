@@ -61,17 +61,24 @@ private func portsWithActiveCIO() -> Set<Int> {
 
 enum ConnectionDetector {
     /// Returns the connection for a display identified by EDID vendor + product id.
-    static func detect(vendor: UInt32, product: UInt32) -> Connection? {
+    /// `serial` (EDID numeric serial) tells identical monitors apart; without it the first match wins.
+    static func detect(vendor: UInt32, product: UInt32, serial: UInt32? = nil) -> Connection? {
         let cio = portsWithActiveCIO()
-        for e in entries(ofClass: "IOPortTransportStateDisplayPort") {
-            defer { IOObjectRelease(e) }
+        let nodes = entries(ofClass: "IOPortTransportStateDisplayPort")
+        defer { nodes.forEach { IOObjectRelease($0) } }
+        let candidates = nodes.filter { e in
             guard (prop(e, "Active") as? Bool) != false,
                   let meta = prop(e, "Metadata") as? [String: Any],
-                  let pid = meta["ProductID"] as? Int, UInt32(pid) == product else { continue }
-            if let edid = meta["EDID"] as? Data, edid.count > 10 {
-                let v = UInt32(edid[8]) << 8 | UInt32(edid[9])
-                if v != vendor { continue }
-            }
+                  let pid = meta["ProductID"] as? Int, UInt32(pid) == product else { return false }
+            if let edid = meta["EDID"] as? Data, edid.count > 10, (UInt32(edid[8]) << 8 | UInt32(edid[9])) != vendor { return false }
+            return true
+        }
+        let bySerial = candidates.first { e in
+            guard let serial, let meta = prop(e, "Metadata") as? [String: Any], let n = meta["SerialNumber"] as? Int else { return false }
+            return usableSerial(UInt32(truncatingIfNeeded: n)) == serial
+        }
+        for e in [bySerial ?? candidates.first].compactMap({ $0 }) {
+            let meta = prop(e, "Metadata") as? [String: Any] ?? [:]
             let portType = prop(e, "ParentBuiltInPortTypeDescription") as? String ?? ""
             let portNum = prop(e, "ParentBuiltInPortNumber") as? Int ?? 0
             let dfp = meta["DFP Type Description"] as? String
