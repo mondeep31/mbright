@@ -76,8 +76,12 @@ struct RawBinding: Codable {
     var step: Int?
 }
 
+/// How software dimming is drawn: by scaling the gamma table, or with a black overlay window.
+enum DimMethod: String, Codable { case gamma, shade }
+
 struct RawDisplay: Codable {
-    var mode: String?   // "auto" (default), "ddc" or "software"
+    var mode: String?     // "auto" (default), "ddc" or "software"
+    var method: String?   // "gamma" or "shade"; overrides the top-level softwareMethod
 }
 
 struct RawConfig: Codable {
@@ -86,6 +90,7 @@ struct RawConfig: Codable {
     var fineModifier: String?
     var bindings: [RawBinding]?
     var menuBar: Bool?
+    var softwareMethod: String?           // "gamma" (default) or "shade"
     var displays: [String: RawDisplay]?   // keyed by serial or name substring
 }
 
@@ -196,15 +201,24 @@ func loadConfig() -> Config {
     return cfg
 }
 
-/// The configured mode override for a display (serial exact first, then case-insensitive name substring); nil means auto.
-func modeOverride(serial: String?, name: String, in raw: RawConfig) -> Display.Mode? {
+/// The config entry for a display: serial exact first, then case-insensitive name substring.
+private func displayEntry(serial: String?, name: String, in raw: RawConfig) -> RawDisplay? {
     let all = raw.displays ?? [:]
-    let entry = serial.flatMap { all[$0] } ?? all.first { name.lowercased().contains($0.key.lowercased()) }?.value
-    switch entry?.mode?.lowercased() {
+    return serial.flatMap { all[$0] } ?? all.first { name.lowercased().contains($0.key.lowercased()) }?.value
+}
+
+/// The configured mode override for a display; nil means auto.
+func modeOverride(serial: String?, name: String, in raw: RawConfig) -> Display.Mode? {
+    switch displayEntry(serial: serial, name: name, in: raw)?.mode?.lowercased() {
     case "ddc": return .ddc
     case "software": return .software
     default: return nil
     }
+}
+
+/// How a display is dimmed in software: its own setting, else the top-level one, else gamma.
+func dimMethod(serial: String?, name: String, in raw: RawConfig) -> DimMethod {
+    DimMethod(rawValue: (displayEntry(serial: serial, name: name, in: raw)?.method ?? raw.softwareMethod ?? "").lowercased()) ?? .gamma
 }
 
 func printConfigPath() -> Never {

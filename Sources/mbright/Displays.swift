@@ -24,14 +24,15 @@ final class Display {
     let mode: Mode
     let ddcAvailable: Bool    // a DDC service exists and answers
     let connection: Connection?
+    let method: DimMethod     // how software dimming is drawn
     let matchScore: Int       // how confidently a framebuffer (and so a DDC channel) was paired; 0 = none
     private var ddcMax: Int?  // cached after the first successful read
 
     init(cgID: CGDirectDisplayID, index: Int, name: String, isBuiltIn: Bool, vendor: UInt32, model: UInt32,
-         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?, matchScore: Int = 0) {
+         serial: String?, ddc: DDCService?, mode: Mode, ddcAvailable: Bool, connection: Connection?, method: DimMethod = .gamma, matchScore: Int = 0) {
         self.cgID = cgID; self.index = index; self.name = name; self.isBuiltIn = isBuiltIn
         self.vendor = vendor; self.model = model; self.serial = serial; self.ddc = ddc
-        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection; self.matchScore = matchScore
+        self.mode = mode; self.ddcAvailable = ddcAvailable; self.connection = connection; self.method = method; self.matchScore = matchScore
     }
 
     var canControl: Bool { isBuiltIn ? dsGet != nil : (mode == .software || ddc != nil) }
@@ -190,6 +191,7 @@ enum DisplayManager {
                                   isBuiltIn: false, vendor: vendor, model: model, serial: fb?.serial, ddc: ddc,
                                   mode: mode, ddcAvailable: ddcAvailable,
                                   connection: ConnectionDetector.detect(vendor: vendor, product: model, serial: serials[i], edid: infos[i]["IODisplayEDID"] as? Data),
+                                  method: dimMethod(serial: fb?.serial, name: name, in: rawConfig),
                                   matchScore: matched[i]?.score ?? 0))
         }
         return result
